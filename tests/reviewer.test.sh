@@ -134,6 +134,17 @@ SPECBATON_CLI=custom run mx; rc=$?; check "custom: JSON answer" 0 "$rc" "all goo
 grep -q '"conversation_id": "t-9"' "$OUT.meta.json" && grep -q '^-m$' "$T/args-custom" && grep -q '^Plan the change.$' "$T/args-custom" \
   && { echo "ok   custom: id, model args and prompt"; pass=$((pass + 1)); } || { echo "FAIL custom: meta or arguments"; cat "$T/args-custom" "$OUT.meta.json"; fail=$((fail + 1)); }
 
+# The wrapper with roles.
+W2="$T/ws2"; mkdir -p "$W2/.claude" && git -C "$W2" init -q
+printf '{"version": 1, "memory_dir": ".", "reviewer": {"roles": {"file": {"cli": "cursor", "model": "m-file"}, "integration": {"cli": "agy", "model": "m-int", "effort": "high"}}}}\n' > "$W2/.claude/specbaton.json"
+rrun() { OUT="$(mktemp -u "$T/out.XXXX")"; SPECBATON_ROOT="$W2" bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$OUT" "${1:-}" >"$T/stdout" 2>"$T/err"; }
+SPECBATON_ROLE=file rrun; rc=$?; [ $rc -eq 0 ] && grep -qx 'm-file' "$T/args-cursor" && ok "role file: its CLI and model" || no "role file" "$(cat "$T/err")"
+SPECBATON_ROLE=integration FAKE=ok rrun; grep -qx 'm-int' "$T/args-agy" && grep -qx -- '--effort' "$T/args-agy" && grep -qx 'high' "$T/args-agy" \
+  && ok "role integration: model and effort" || no "role integration" "$(cat "$T/args-agy")"
+SPECBATON_ROLE=file rrun m-arg; grep -qx 'm-arg' "$T/args-cursor" && ok "role: the model argument wins" || no "role: model argument"
+rm -f "$T/args-claude"; SPECBATON_ROLE=integration SPECBATON_CLI=claude rrun; [ -f "$T/args-claude" ] && ok "role: SPECBATON_CLI wins" || no "role: env override"
+SPECBATON_ROLE=plan rrun; rc=$?; check "role off -> 2" 2 "$rc" "is off"
+
 # usage errors
 bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$W/inside.md" >/dev/null 2>"$T/err"; check "output inside the workspace -> 2" 2 $? "outside the workspace"
 SPECBATON_CLI=nope bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$T/x.md" >/dev/null 2>"$T/err"; check "unknown cli -> 2" 2 $? "cursor, agy, claude or custom"

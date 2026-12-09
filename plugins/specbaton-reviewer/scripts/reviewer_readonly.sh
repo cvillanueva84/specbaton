@@ -30,6 +30,10 @@
 #                        because the snapshot would see it.
 #   SPECBATON_EFFORT     agy only: low | medium | high | xhigh | max
 #   SPECBATON_RESUME     a previous conversation's id: continues it (validation rounds)
+#   SPECBATON_ROLE       plan | file | integration | compliance: the CLI, binary, model and effort come from that
+#                        role's settings (reviewer_config.py --role). The third argument, SPECBATON_MODEL, SPECBATON_CLI,
+#                        SPECBATON_BIN and SPECBATON_EFFORT still win. A role that's off exits with 2, unless
+#                        SPECBATON_CLI names a CLI.
 #
 # How each adapter stays read-only (checked 2026-11 against cursor-agent, agy 1.5.1 and Claude Code 2.1):
 #   cursor  --mode=ask and never --force: without --force, Cursor applies no changes in -p mode. --mode=plan works
@@ -64,10 +68,24 @@ cfg() { python3 "$SCRIPT_DIR/reviewer_config.py" "${SPECBATON_ROOT:-${CLAUDE_PRO
 ROOT="${SPECBATON_ROOT:-$(cfg root)}"
 [ -n "$ROOT" ] || { echo "No .claude/specbaton.json found from $PWD. Run /specbaton-reviewer:setup first." >&2; exit 2; }
 ROOT="$(cd "$ROOT" && pwd)" || exit 2
-CLI="${SPECBATON_CLI:-$(cfg cli)}"
-MODEL="${3:-${SPECBATON_MODEL:-}}"
+ROLE="${SPECBATON_ROLE:-}"
+if [ -n "$ROLE" ]; then
+  ROLE_CFG="$(python3 "$SCRIPT_DIR/reviewer_config.py" "$ROOT" --role "$ROLE" 2>&1)" || { echo "$ROLE_CFG" >&2; exit 2; }
+  rcfg() { printf '%s\n' "$ROLE_CFG" | sed -n "s/^$1=//p"; }
+  if [ "$(rcfg cli)" = off ] && [ -z "${SPECBATON_CLI:-}" ]; then
+    echo "The $ROLE reviewer is off in .claude/specbaton.json." >&2; exit 2
+  fi
+  CLI="${SPECBATON_CLI:-$(rcfg cli)}"
+  MODEL="${3:-${SPECBATON_MODEL:-$(rcfg model)}}"
+  EFFORT="${SPECBATON_EFFORT:-$(rcfg effort)}"
+  CFG_BIN="$(rcfg bin)"
+else
+  CLI="${SPECBATON_CLI:-$(cfg cli)}"
+  MODEL="${3:-${SPECBATON_MODEL:-}}"
+  EFFORT="${SPECBATON_EFFORT:-$(cfg effort)}"
+  CFG_BIN="$(cfg bin)"
+fi
 EXCLUDE="${SPECBATON_EXCLUDE:-$(cfg exclude)}"
-EFFORT="${SPECBATON_EFFORT:-$(cfg effort)}"
 CURSOR_MODE="$(cfg cursor_mode)"
 MEM="$(cfg memory_dir_abs)"
 [ "$(cfg memory_outside_root)" = "true" ] && [ -d "$MEM" ] || MEM=""
@@ -82,7 +100,7 @@ esac
 cd "$ROOT" || exit 2
 
 # 1. Find the CLI.
-BIN="${SPECBATON_BIN:-$(cfg bin)}"
+BIN="${SPECBATON_BIN:-$CFG_BIN}"
 if [ -z "$BIN" ]; then
   case "$CLI" in
     cursor)
