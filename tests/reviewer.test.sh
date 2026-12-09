@@ -287,6 +287,8 @@ SS="$R/skills/setup/SKILL.md"
 bad=""; for want in '--check' '<!-- specbaton:reviewer -->' 'the reviewers read only local documents' '"roles"' '"tested"' '"large_pr"' 'pass_model' 'lessons.md'; do
   grep -qF -- "$want" "$SS" || bad="$bad [$want]"
 done; [ -z "$bad" ] && ok "setup skill: roles, check, marker and new settings" || no "setup skill: no mention of$bad"
+grep -q "vendor's own CLI" "$SS" && grep -q 'GPT through Codex' "$SS" && ok "setup: each model family through its vendor's CLI" || no "setup: model family to CLI"
+grep -q 'unless the user asked to change something' "$SS" && ok "setup: an up-to-date setup can still change a role" || no "setup: changing a role"
 grep -B2 -A8 'already has a `reviewer` section' "$SS" | grep -q 'ask.*missing\|missing.*ask' && ok "setup: an existing setup asks only about ask and missing" || no "setup: upgrade path"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi

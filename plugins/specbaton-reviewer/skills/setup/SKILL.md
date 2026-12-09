@@ -42,7 +42,7 @@ It prints one line per item, `ok`, `ask` or `missing`, and a summary. Show the u
 - `skill` `missing`: step 4 as for a new project. `skill_scope` `ask`: the skill's passes table has no Scope column. Propose adding it, with each pass's scope as in `${CLAUDE_SKILL_DIR}/../../templates/review-skill/SKILL.md` (a pass of the user's own gets the scope that fits it), and show the diff **⏸ CONFIRM**. Change nothing else in `SKILL.md`, and never touch `references/lessons.md`, `references/evidence/`, `SOURCES.md` or `SPEC.md`: they hold what the skill learned.
 - `rules` (step 5): add only the missing line to the existing block, or the whole block when it's `missing`.
 
-Keep every other key of the settings as it is, don't ask step 4's questions again, and run step 6 only for the pairs of CLI and model that aren't in `tested`. When the summary says `0 missing, 0 to ask`, tell the user the setup is up to date and stop.
+Keep every other key of the settings as it is, don't ask step 4's questions again, and run step 6 only for the pairs of CLI and model that aren't in `tested`. When the summary says `0 missing, 0 to ask`, tell the user the setup is up to date and stop, unless the user asked to change something (a role's CLI or model, for example): then run only the step that changes it, and step 6 for a new pair of CLI and model.
 
 ## 2. Which CLIs (⏸ CONFIRM)
 
@@ -100,6 +100,7 @@ Choose, with the user, the CLI and the model of each role, or `off`:
 | `integration` | Reviews what crosses files, on every pull request | High reasoning |
 | `compliance` | Checks the change against its documents; it also validates the fixes in later rounds | The strongest reasoning available |
 
+- **Each model family through its vendor's own CLI:** GPT through Codex, Gemini through Antigravity, Claude through `claude`. Cursor resells models from several vendors: use it for what no other installed CLI offers natively, such as Cursor's own models or Grok. When the user names a family ("GPT models", "Gemini"), take it from its vendor's CLI when that CLI is installed, even if Cursor also offers it: the vendor's CLI is the one tuned for its models, and it spends from that vendor's account. Only when the vendor's CLI isn't installed, offer Cursor's copy, and say so.
 - **Not from the implementer's family** when there's a choice (Antigravity and Cursor also offer Claude models; don't pick those when Claude implements). The reviewer pass below is Claude, so CLI roles from another family see what it doesn't.
 - **No low-reasoning variants**, even if cheaper: in a real test, a low variant miscounted an ADR index (56 of 70) that the high one counted right. The low one is only for testing the setup.
 - **A CLI role can't run code:** it marks what only a run would settle as `unverified`, and the triage runs it. Say so when the user puts a role on a CLI.
