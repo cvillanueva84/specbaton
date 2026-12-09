@@ -268,6 +268,8 @@ bad=""; for want in '--role' 'change_dir_abs' 'review_groups.py' 'run_reviews.py
 done; [ -z "$bad" ] && ok "code skill: roles, groups, runner, verdict and validator" || no "code skill: no mention of$bad"
 grep -A12 'run plan' "$CS" | grep -q '⏸ CONFIRM' && ok "code skill: big pull requests confirm the run plan" || no "code skill: run plan confirmation"
 grep -q 'cli=off' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
+PS="$R/skills/plan/SKILL.md"
+grep -q 'SPECBATON_ROLE=plan' "$PS" && grep -q -- '--role plan' "$PS" && grep -q 'plan_path_abs' "$PS" && ok "plan skill: the plan role and plan_path" || no "plan skill"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
 got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"
