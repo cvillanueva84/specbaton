@@ -232,5 +232,25 @@ if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   r
 L="$R/templates/review-skill/references/lessons.md"
 [ "$(grep -c ' · seed · {{DATE}}$' "$L")" -eq 7 ] && { echo "ok   lessons template: seven seeds"; pass=$((pass + 1)); } || { echo "FAIL lessons seeds"; fail=$((fail + 1)); }
 
+# review_groups.py
+G="$T/groups"; python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$G" --files 5 --group-kb 2 >"$T/gout" 2>"$T/err"; rc=$?
+[ $rc -eq 0 ] && grep -q '^large=true ' "$T/gout" && ok "groups: runs and reports" || no "groups: run" "$(cat "$T/err" "$T/gout")"
+q() { python3 -c "import json,sys; m=json.load(open('$G/manifest.json')); print($1)" 2>&1; }
+[ "$(q "sorted((f['file'],f['reason']) for f in m['filtered'])")" = "[('README.md', 'docs'), ('__snapshots__/x.snap', 'snapshot'), ('assets/logo.png', 'binary'), ('config/app.yaml', 'config'), ('package-lock.json', 'lockfile'), ('src/gen.ts', 'generated'), ('src/gone.ts', 'deleted'), ('src/new_name.ts', 'rename'), ('src/ws.ts', 'whitespace')]" ] \
+  && ok "groups: each filter with its reason" || no "groups: filters" "$(q "m['filtered']")"
+[ "$(q "[g['files'] for g in m['groups'] if 'src/pay.ts' in g['files'] and g['repo']=='api'][0]")" = "['src/pay.test.ts', 'src/pay.ts', 'src/types.d.ts']" ] \
+  && ok "groups: a source with its test, small files of its folder merged" || no "groups: pairing" "$(q "m['groups']")"
+[ "$(q "[g['files'] for g in m['groups'] if 'src/big.ts' in g['files']][0]")" = "['src/big.ts']" ] && ok "groups: a file over the budget alone" || no "groups: budget"
+[ "$(q "[g['production'] for g in m['groups'] if g['files']==['tests/test_util.py']]")" = "[False]" ] && ok "groups: tests alone aren't production" || no "groups: production flag"
+[ "$(q "sorted(g['repo'] for g in m['groups'] if 'src/pay.ts' in g['files'])")" = "['api', 'web']" ] && ok "groups: never across repos" || no "groups: repos"
+[ "$(q "[g['files'] for g in m['groups'] if g['repo']=='.']")" = "[['cli.py']]" ] && ok "groups: repo . without ./" || no "groups: single repo"
+q "[f for g in m['groups'] for f in g['files']]" | grep -q "lib/fresh.ts" && q "[f for g in m['groups'] for f in g['files']]" | grep -q "lib/my file.ts" \
+  && ok "groups: untracked and quoted paths" || no "groups: untracked or quoted"
+q "[g['repo'] for g in m['groups']]" | grep -q lib && no "groups: a repo without a diff got a group" || ok "groups: blocks without a diff are skipped"
+head -1 "$G/g01.diff" 2>/dev/null | grep -q '^### Repo: ' && grep -q '^```diff$' "$G/g01.diff" && ok "groups: a group's diff keeps the repo header" || no "groups: diff file"
+python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g2" --files 100 --kb 1000 2>/dev/null | grep -q '^large=false ' && ok "groups: under both thresholds" || no "groups: small"
+python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g3" --files 100 --kb 0.5 2>/dev/null | grep -q '^large=true ' && ok "groups: big by KB" || no "groups: KB threshold"
+python3 "$SCRIPTS/review_groups.py" /nonexistent "$T/g4" >/dev/null 2>&1; [ $? -eq 2 ] && ok "groups: unreadable diff -> 2" || no "groups: usage"
+
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]
