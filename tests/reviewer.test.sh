@@ -51,6 +51,9 @@ write-ignored) echo x > graphify-out/hidden.md; echo '{"event":"result","result"
 obsidian) echo x > .obsidian/workspace.json; touch api/.DS_Store; echo '{"event":"result","result":{"conversation_id":"c-5","status":"SUCCESS","response":"ok"}}' ;;
 badmodel) echo 'error: invalid model selection' >&2; echo '{"conversation_id":"","status":"ERROR","error":"invalid model"}'; exit 1 ;;
 limit) echo 'Error: usage limit reached' >&2; exit 1 ;;
+slow) mkdir -p "$ARGS_DIR/running"; touch "$ARGS_DIR/running/$$"; ls "$ARGS_DIR/running" | wc -l | tr -d ' ' >> "$ARGS_DIR/overlap"; sleep 1
+  rm -f "$ARGS_DIR/running/$$"; echo '{"event":"result","result":{"conversation_id":"c-s","status":"SUCCESS","response":"ok"}}' ;;
+hang) sleep 31 ;;
 esac
 EOF
 cat > "$B/cursor-agent" <<'EOF'
@@ -144,6 +147,18 @@ SPECBATON_ROLE=integration FAKE=ok rrun; grep -qx 'm-int' "$T/args-agy" && grep 
 SPECBATON_ROLE=file rrun m-arg; grep -qx 'm-arg' "$T/args-cursor" && ok "role: the model argument wins" || no "role: model argument"
 rm -f "$T/args-claude"; SPECBATON_ROLE=integration SPECBATON_CLI=claude rrun; [ -f "$T/args-claude" ] && ok "role: SPECBATON_CLI wins" || no "role: env override"
 SPECBATON_ROLE=plan rrun; rc=$?; check "role off -> 2" 2 "$rc" "is off"
+
+# run_reviews.py
+J="$T/jobs.tsv"; : > "$J"; for i in 1 2 3 4; do printf 'integration\t%s\t%s\n' "$P" "$T/job$i.md" >> "$J"; done
+rm -f "$T/overlap"; FAKE=slow python3 "$SCRIPTS/run_reviews.py" "$J" --parallel 2 >"$T/rout" 2>"$T/err"; rc=$?
+[ $rc -eq 0 ] && [ "$(grep -c '^done integration .* exit=0 ' "$T/rout")" -eq 4 ] && [ "$(sort -n "$T/overlap" 2>/dev/null | tail -1)" = "2" ] \
+  && ok "run_reviews: 4 jobs, 2 at once and never more" || no "run_reviews: cap" "$(cat "$T/rout" "$T/err" "$T/overlap" 2>&1)"
+printf 'integration\t%s\t%s\n' "$P" "$T/hang.md" > "$J"
+FAKE=hang python3 "$SCRIPTS/run_reviews.py" "$J" --timeout 2 >"$T/rout" 2>&1; rc=$?
+[ $rc -eq 1 ] && grep -q 'exit=timeout' "$T/rout" && ! pgrep -f 'sleep 31' >/dev/null && ok "run_reviews: a timeout kills the job's group" || no "run_reviews: timeout" "$(cat "$T/rout")"
+printf 'integration\t%s\t%s\n' "$P" "$T/w.md" > "$J"; FAKE=write-repo python3 "$SCRIPTS/run_reviews.py" "$J" >"$T/rout" 2>&1; rc=$?; reset
+[ $rc -eq 4 ] && grep -q 'exit=4' "$T/rout" && ok "run_reviews: a write -> 4" || no "run_reviews: write" "$(cat "$T/rout")"
+printf 'integration only-two-fields\n' > "$J"; python3 "$SCRIPTS/run_reviews.py" "$J" >/dev/null 2>&1; [ $? -eq 2 ] && ok "run_reviews: malformed line -> 2" || no "run_reviews: usage"
 
 # usage errors
 bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$W/inside.md" >/dev/null 2>"$T/err"; check "output inside the workspace -> 2" 2 $? "outside the workspace"
