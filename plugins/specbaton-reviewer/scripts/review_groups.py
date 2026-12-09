@@ -10,8 +10,11 @@ Usage:
 
 - Filtered out of the per-file pass (the whole diff still goes to the integration and compliance reviewers), with the
   reason in the manifest: binary, rename (no hunk), deleted, lockfile, snapshot, generated, docs, config, whitespace.
+  Whitespace means the added and removed lines are the same, in the same order, once leading and trailing whitespace is ignored; where
+  indentation is syntax (Python, YAML, Makefiles…), only trailing whitespace is ignored.
 - Big: after the filter, more than --files files (default 10) or more than --kb KB of diff (default 80).
-- Groups: each source file with its tests (same stem, same folder or the folder above __tests__/tests/test), then the
+- Groups: each source file with its tests (same stem, such as pay.service.ts and pay.service.spec.ts, in the same folder
+  or the folder above __tests__/tests/test), then the
   small units of the same repo and folder merged in path order while they fit in --group-kb KB (default 30). A unit
   bigger than that is a group of its own. A group never spans two repos. A group is production code unless every
   file in it is a test or a type declaration (*.d.ts, *.pyi).
@@ -35,6 +38,9 @@ LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", 
 DOCS_EXT = (".md", ".mdx", ".rst")
 CONFIG_EXT = (".json", ".yaml", ".yml", ".toml", ".ini")
 TEST_DIRS = ("__tests__", "tests", "test")
+# Leading whitespace is syntax in these: a re-indent there is a real change.
+INDENT_SENSITIVE = (".py", ".pyi", ".yaml", ".yml", ".pug", ".haml", ".slim", ".sass", ".styl", ".coffee", ".nim", ".fs")
+INDENT_SENSITIVE_NAMES = ("Makefile", "makefile", "GNUmakefile")
 REPO_RE = re.compile(r"^### Repo: (.+?) · branch: ")
 FENCE = "```"
 
@@ -153,9 +159,11 @@ def reason(path, facts):
         return "docs"
     if name.endswith(CONFIG_EXT) or name.startswith(".env"):
         return "config"
-    changed = facts["added"] + facts["removed"]
-    if changed and sorted(l.strip() for l in facts["added"]) == sorted(l.strip() for l in facts["removed"]):
-        return "whitespace"
+    if facts["added"] or facts["removed"]:
+        sensitive = name.endswith(INDENT_SENSITIVE) or name in INDENT_SENSITIVE_NAMES
+        norm = (lambda l: l.rstrip()) if sensitive else (lambda l: l.strip())
+        if [norm(l) for l in facts["added"]] == [norm(l) for l in facts["removed"]]:
+            return "whitespace"
     return None
 
 
@@ -175,7 +183,7 @@ def stem(path):
     for marker in (".test.", ".spec."):
         if marker in name:
             return name.split(marker, 1)[0]
-    base = name.split(".", 1)[0]
+    base = name.rsplit(".", 1)[0] if "." in name else name
     if base.startswith("test_") and name.endswith(".py"):
         return base[len("test_"):]
     if base.endswith("_test"):

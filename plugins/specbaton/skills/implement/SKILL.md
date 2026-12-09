@@ -27,7 +27,7 @@ Build `{{CONTEXT_FILES}}` as a list of paths, not contents. The subagent reads t
 
 - With the `openspec` CLI installed, run `openspec instructions apply --change "<change>" --json`. Its `contextFiles` are the change's files; its `context`, when present, goes into `{{OPENSPEC_CONTEXT}}`. If its `state` is `blocked` (an artifact is missing), say which and stop. Its `progress.total` and `progress.complete` must equal `tasks.py`'s `total` and `done`: when they differ, some tasks are written in a form `tasks.py` doesn't read, so stop and show the user both counts.
 - Without the CLI, the change's files are `proposal.md`, `specs/`, `design.md` and `tasks.md` under `openspec/changes/<change>/`, and `{{OPENSPEC_CONTEXT}}` is `none`.
-- Add `plan.md` when it exists. If its frontmatter says `state: outdated`, tell the user and ask whether to go on with it before anything else.
+- Add the change's plan when it exists: `reviewer.plan_path` in `.claude/specbaton.json` when it's set (with `{change}` replaced, relative to the root), otherwise `plan.md` in the change's OpenSpec folder. If its frontmatter says `state: outdated`, tell the user and ask whether to go on with it before anything else.
 - Add STATUS (`status_path_abs`): the deviations from the spec already agreed for this change are there, with ADRs that may still be `proposed`.
 - Add the `accepted` ADRs of the change's units, from `<MEM>/decisions/README.md`, and `<MEM>/docs/reference/gates.md` when it exists.
 

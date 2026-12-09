@@ -162,6 +162,7 @@ grep -q 'tasks.py" <root>/' "$SKILL" && grep -q 'snapshot.sh" <root>/' "$SKILL" 
 grep -q 'MEM' <<<"$(grep -m1 -A3 'Snapshot' <<<"$loop")" && ok "implement: the root and MEM are snapshotted too" || no "implement: edits outside the change's repos go unseen"
 grep -q 'snapshot fails' <<<"$loop" && ok "implement: a failed snapshot stops the run" || no "implement: nothing says what to do when a snapshot fails"
 grep -q '`lines`' <<<"$loop" && ok "implement: every checkbox line of a passed task is checked off" || no "implement: only each task's first line is checked off"
+grep -q 'plan_path' "$SKILL" && grep -q 'plan_path' "$HERE/plugins/specbaton/skills/handoff/SKILL.md" && ok "implement and handoff: the plan's path from the reviewer's settings" || no "implement or handoff ignore plan_path"
 bad=""
 for skill in "$HERE"/plugins/*/skills/*/SKILL.md; do
   plugin="${skill%/skills/*}"

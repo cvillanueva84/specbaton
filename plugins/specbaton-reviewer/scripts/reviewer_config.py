@@ -23,7 +23,8 @@ uses cli and plan_model, integration and compliance use cli and review_model, an
 "bins" (a map by CLI), else from the top-level bin when the role's cli is the top-level cli; its effort falls back to
 the top-level effort.
 
-Besides the keys, it prints large_pr_files and large_pr_kb (from the "large_pr" map), roles_set, <role>_cli and
+Besides the keys, it prints reviewer_set (false when there's no "reviewer" section: the reviewer isn't set up),
+large_pr_files and large_pr_kb (from the "large_pr" map), roles_set, <role>_cli and
 <role>_model for each role, change_dir_abs (the folder of a change's plan.md and reviews: change_dir, else OpenSpec's
 change folder, else <memory_dir>/changes/{change} without OpenSpec) and plan_path_abs (plan_path, else
 <change_dir_abs>/plan.md). {change} stays in both, for the caller to replace.
@@ -184,6 +185,7 @@ def flat_values(root, cfg):
     impl = cfg.get("implement")
     values["implement_enabled"] = "true" if isinstance(impl, dict) and impl.get("enabled") else "false"
     values["roles_set"] = "true" if "roles" in rev else "false"
+    values["reviewer_set"] = "true" if isinstance(cfg.get("reviewer"), dict) and cfg.get("reviewer") else "false"
     for role in ROLES:
         r = resolve_role(rev, role)
         values[role + "_cli"] = r["cli"]

@@ -234,6 +234,7 @@ out="$(cfgv "$CK" --check 2>&1)"; grep -q '^missing	skill' <<<"$out" && grep -q 
   && ok "check: a missing skill and a missing block" || no "check missing" "$out"
 NR="$T/norev"; mkdir -p "$NR/.claude"; printf '{"version": 1}\n' > "$NR/.claude/specbaton.json"
 grep -q '^missing	reviewer' <<<"$(cfgv "$NR" --check 2>&1)" && ok "check: no reviewer section" || no "check: no reviewer section"
+[ "$(cfgv "$NR" --key reviewer_set)/$(cfgv "$W" --key reviewer_set)" = "false/true" ] && ok "reviewer_set: false without a reviewer section" || no "reviewer_set"
 missing=""
 for pair in "review-file.md:code" "review-integration.md:code" "review-compliance.md:code" "review-followup.md:code" "reviewer-pass.md:code" "plan.md:plan" "plan-followup.md:plan"; do
   prompt="${pair%%:*}"; skill="${pair##*:}"
@@ -268,6 +269,13 @@ bad=""; for want in '--role' 'change_dir_abs' 'review_groups.py' 'run_reviews.py
 done; [ -z "$bad" ] && ok "code skill: roles, groups, runner, verdict and validator" || no "code skill: no mention of$bad"
 grep -A12 'run plan' "$CS" | grep -q '⏸ CONFIRM' && ok "code skill: big pull requests confirm the run plan" || no "code skill: run plan confirmation"
 grep -q 'cli=off' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
+grep -q 'reviewer_set' "$CS" && grep -q 'No role runs' "$CS" && ok "code skill: no reviewer section, or no role to run, stops" || no "code skill: not-set-up checks"
+grep -qF 'When `F` doesn'"'"'t run' "$CS" && grep -qF 'When `TF` doesn'"'"'t run' "$CS" && ok "code skill: file passes move to integration and TI independently" || no "code skill: decoupled file passes"
+grep '{{DOCUMENTS}}' "$CS" | grep -q 'outside the root' && ok "code skill: documents outside the root go inline" || no "code skill: documents outside the root"
+grep -q 'exit=timeout' "$CS" && ok "code skill: a timeout is checked for writes" || no "code skill: timeout"
+sed -n '/^## B\./,/^## C\./p' "$CS" | grep -q 'generated_by' && sed -n '/^## B\./,/^## C\./p' "$CS" | grep -q 'SPECBATON_CLI' \
+  && sed -n '/^## B\./,/^## C\./p' "$CS" | grep -qF 'between the frontmatter and `## Reviewer pass (Claude)`' \
+  && ok "code skill: an old review validates on its own CLI and model" || no "code skill: old review validation"
 PS="$R/skills/plan/SKILL.md"
 grep -q 'SPECBATON_ROLE=plan' "$PS" && grep -q -- '--role plan' "$PS" && grep -q 'plan_path_abs' "$PS" && ok "plan skill: the plan role and plan_path" || no "plan skill"
 SS="$R/skills/setup/SKILL.md"
@@ -302,6 +310,9 @@ head -1 "$G/g01.diff" 2>/dev/null | grep -q '^### Repo: ' && grep -q '^```diff$'
 python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g2" --files 100 --kb 1000 2>/dev/null | grep -q '^large=false ' && ok "groups: under both thresholds" || no "groups: small"
 python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g3" --files 100 --kb 0.5 2>/dev/null | grep -q '^large=true ' && ok "groups: big by KB" || no "groups: KB threshold"
 python3 "$SCRIPTS/review_groups.py" /nonexistent "$T/g4" >/dev/null 2>&1; [ $? -eq 2 ] && ok "groups: unreadable diff -> 2" || no "groups: usage"
+q "[f['file'] for f in m['filtered']]" | grep -q 'logic.py\|order.ts' && no "groups: a real change was filtered as whitespace" "$(q "m['filtered']")" || ok "groups: re-indented Python and swapped lines aren't whitespace"
+[ "$(q "[g['files'] for g in m['groups'] if 'svc/pay.service.ts' in g['files']][0]")" = "['svc/__tests__/pay.service.spec.ts', 'svc/pay.service.ts']" ] \
+  && ok "groups: a dotted source pairs with its spec" || no "groups: dotted source" "$(q "m['groups']")"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

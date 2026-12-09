@@ -160,6 +160,39 @@ index 7777777..8888888 100644
 @@ -1 +1 @@
 -export const x = 1;
 +export const x = 2;
+diff --git a/py/logic.py b/py/logic.py
+index 1111111..2222222 100644
+--- a/py/logic.py
++++ b/py/logic.py
+@@ -1,4 +1,4 @@
+ def f(x):
+     if x:
+         y = 1
+-    return 2
++        return 2
+diff --git a/ord/order.ts b/ord/order.ts
+index 1111111..2222222 100644
+--- a/ord/order.ts
++++ b/ord/order.ts
+@@ -1,2 +1,2 @@
+-one();
+-two();
++two();
++one();
+diff --git a/svc/pay.service.ts b/svc/pay.service.ts
+index 1111111..2222222 100644
+--- a/svc/pay.service.ts
++++ b/svc/pay.service.ts
+@@ -1 +1,2 @@
+ export class PayService {}
++export const fee = 1;
+diff --git a/svc/__tests__/pay.service.spec.ts b/svc/__tests__/pay.service.spec.ts
+index 1111111..2222222 100644
+--- a/svc/__tests__/pay.service.spec.ts
++++ b/svc/__tests__/pay.service.spec.ts
+@@ -1 +1,2 @@
+ it('works', () => {});
++it('charges a fee', () => expect(fee).toBe(1));
 ```
 
 ### Repo: web · branch: feat/ABC-1 · base: origin/main
