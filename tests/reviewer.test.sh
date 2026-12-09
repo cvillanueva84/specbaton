@@ -244,6 +244,9 @@ done
 [ -z "$missing" ] && { echo "ok   every prompt placeholder is filled by its skill"; pass=$((pass + 1)); } || { echo "FAIL placeholders no skill fills:$missing"; fail=$((fail + 1)); }
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
+got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"
+[ "$got" = "1:integration 2:file 3:file 4:integration 5:integration 6:integration 7:integration 8:integration 9:file 10:file 11:file 12:file 13:compliance " ] \
+  && ok "review skill template: every pass has its scope" || no "template scopes" "$got"
 L="$R/templates/review-skill/references/lessons.md"
 [ "$(grep -c ' · seed · {{DATE}}$' "$L")" -eq 7 ] && { echo "ok   lessons template: seven seeds"; pass=$((pass + 1)); } || { echo "FAIL lessons seeds"; fail=$((fail + 1)); }
 
