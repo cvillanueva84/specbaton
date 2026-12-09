@@ -13,7 +13,7 @@
     {
       "name": "specbaton-reviewer",
       "source": "./plugins/specbaton-reviewer",
-      "description": "A second agent (Cursor, Antigravity, Claude with another model, or any CLI) that writes the plan and reviews the code, read-only and verified."
+      "description": "Review agents (Cursor, Antigravity, Claude with another model, or any CLI), a CLI and model per role, that write the plan and review the code, read-only and verified."
     }
   ]
 }
