@@ -7,6 +7,7 @@ Usage:
     reviewer_config.py [project dir] --role ROLE     a review role's resolved settings, four lines: cli=, bin=, model=,
                                                      effort= (ROLE: plan, file, integration or compliance; cli=off
                                                      when the role is off)
+    reviewer_config.py [project dir] --check         what an existing reviewer setup lacks, for /specbaton-reviewer:setup
     reviewer_config.py [project dir] --custom-args MODEL RESUME_ID PROMPT_FILE
                                                      the custom adapter's command, NUL-separated
 
@@ -27,7 +28,15 @@ Besides the keys, it prints large_pr_files and large_pr_kb (from the "large_pr" 
 change folder, else <memory_dir>/changes/{change} without OpenSpec) and plan_path_abs (plan_path, else
 <change_dir_abs>/plan.md). {change} stays in both, for the caller to replace.
 
-Exit codes: 0 found, 1 no settings file, 2 the file isn't valid JSON or a custom command is missing.
+--check prints one line per item, "<state><TAB><item><TAB><detail>", then "summary<TAB><m> missing, <a> to ask", like
+the memory plugin's check.py. States: ok (in place), ask (new since the setup ran: offer it, absent means the default)
+and missing (part of the setup, not there). Items: roles, large_pr, group_kb, parallel, change_dir, plan_path, skill,
+skill_scope (only when the skill exists: its passes table has a Scope column) and rules (the reviewer's block in the
+rules file, found by its marker or its heading, with the line about local documents). Without a "reviewer" section it
+prints only "missing<TAB>reviewer". It never writes.
+
+Exit codes: 0 found (or checked), 1 no settings file, 2 the file isn't valid JSON, a custom command is missing or the
+role is unknown.
 """
 import json
 import os
@@ -56,6 +65,10 @@ DEFAULTS = {
 }
 
 ROLES = ("plan", "file", "integration", "compliance")
+NEW_KEYS = ("roles", "large_pr", "group_kb", "parallel", "change_dir", "plan_path")
+RULES_MARKER = "<!-- specbaton:reviewer -->"
+RULES_HEADING = "## Reviewer agent (specbaton-reviewer)"
+RULES_NEW_LINE = "the reviewers read only local documents"
 
 
 def find_root(start):
@@ -94,6 +107,53 @@ def resolve_role(rev, role):
     bins = rev.get("bins") or {}
     binary = bins.get(cli) or (rev.get("bin") if cli == rev.get("cli") else "") or ""
     return {"cli": cli, "bin": str(binary), "model": model, "effort": effort}
+
+
+def rules_block(text):
+    """The reviewer's block in a rules file (from its marker or heading to the next "## " heading), or None."""
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if line.strip() in (RULES_MARKER, RULES_HEADING):
+            block = [line]
+            for later in lines[i + 1:]:
+                if later.startswith("## ") and later.strip() != RULES_HEADING:
+                    break
+                block.append(later)
+            return "\n".join(block)
+    return None
+
+
+def check(root, cfg):
+    """What an existing reviewer setup lacks: a list of (state, item, detail)."""
+    rev = cfg.get("reviewer")
+    if not isinstance(rev, dict):
+        return [("missing", "reviewer", "not set up")]
+    out = []
+    for k in NEW_KEYS:
+        out.append(("ok", k, "") if k in rev else ("ask", k, "new in 0.3.0; absent means the default"))
+    name = str(rev.get("skill") or "")
+    skill = os.path.join(root, ".claude", "skills", name, "SKILL.md") if name else ""
+    if skill and os.path.isfile(skill):
+        out.append(("ok", "skill", f".claude/skills/{name}"))
+        with open(skill, encoding="utf-8") as fh:
+            has_scope = any(l.lstrip().startswith("|") and "Scope" in [c.strip() for c in l.strip().strip("|").split("|")] for l in fh)
+        out.append(("ok", "skill_scope", "") if has_scope else ("ask", "skill_scope", "the passes table has no Scope column"))
+    else:
+        out.append(("missing", "skill", f".claude/skills/{name}/SKILL.md" if name else "no skill in the settings"))
+    rules = str(cfg.get("rules_file") or "CLAUDE.md")
+    path = rules if os.path.isabs(rules) else os.path.join(root, rules)
+    text = ""
+    if os.path.isfile(path):
+        with open(path, encoding="utf-8") as fh:
+            text = fh.read()
+    block = rules_block(text)
+    if block is None:
+        out.append(("missing", "rules", f"no reviewer block in {rules}"))
+    elif RULES_NEW_LINE in block:
+        out.append(("ok", "rules", rules))
+    else:
+        out.append(("ask", "rules", f"the block in {rules} lacks the line about local documents"))
+    return out
 
 
 def flat_values(root, cfg):
@@ -151,12 +211,17 @@ def main(argv):
     i = 0
     key = None
     role = None
+    do_check = False
     custom = None
     while i < len(argv):
         a = argv[i]
         if a == "--key":
             key = argv[i + 1] if i + 1 < len(argv) else ""
             i += 2
+            continue
+        if a == "--check":
+            do_check = True
+            i += 1
             continue
         if a == "--role":
             role = argv[i + 1] if i + 1 < len(argv) else ""
@@ -176,6 +241,15 @@ def main(argv):
     if root is None:
         return 1
     rev = cfg.get("reviewer") or {}
+
+    if do_check:
+        rows = check(root, cfg)
+        for state, item, detail in rows:
+            print(f"{state}\t{item}\t{detail}".rstrip("\t"))
+        missing = sum(1 for r in rows if r[0] == "missing")
+        ask = sum(1 for r in rows if r[0] == "ask")
+        print(f"summary\t{missing} missing, {ask} to ask")
+        return 0
 
     if custom is not None:
         spec = rev.get("custom") or {}

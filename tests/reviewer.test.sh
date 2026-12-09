@@ -187,6 +187,27 @@ cfgv "$RS" --role nope >/dev/null 2>&1; [ $? -eq 2 ] && ok "roles: unknown role 
   && ok "roles_set and tested" || no "roles_set or tested"
 AO="$T/alloff"; mkdir -p "$AO/.claude"; printf '{"reviewer": {"roles": {"integration": {"cli": "off"}}, "pass_model": "off"}}\n' > "$AO/.claude/specbaton.json"
 [ "$(for r in plan file integration compliance; do cfgv "$AO" --role $r | sed -n 's/^cli=//p'; done | sort -u)" = "off" ] && ok "roles: every role off" || no "roles: all off"
+
+# --check: a 0.2.x setup, a complete one, and missing parts.
+CK="$T/chk"; mkdir -p "$CK/.claude/skills/acme-review"
+printf '{"version": 1, "reviewer": {"cli": "agy", "review_model": "m", "skill": "acme-review"}}\n' > "$CK/.claude/specbaton.json"
+printf -- '---\nname: acme-review\n---\n| # | Pass | Ask | Default severity |\n' > "$CK/.claude/skills/acme-review/SKILL.md"
+printf '# Rules\n\n## Reviewer agent (specbaton-reviewer)\n\n- Each change can have plan.md.\n' > "$CK/CLAUDE.md"
+out="$(cfgv "$CK" --check 2>&1)"; bad=""
+for want in 'ask	roles' 'ask	large_pr' 'ask	group_kb' 'ask	parallel' 'ask	change_dir' 'ask	plan_path' 'ok	skill' 'ask	skill_scope' 'ask	rules'; do
+  grep -q "^$want" <<<"$out" || bad="$bad [$want]"
+done
+[ -z "$bad" ] && grep -qx 'summary	0 missing, 8 to ask' <<<"$out" && ok "check: a 0.2.x setup asks only about what's new" || no "check 0.2.x:$bad" "$out"
+printf '{"version": 1, "reviewer": {"skill": "acme-review", "roles": {}, "large_pr": {}, "group_kb": 30, "parallel": 4, "change_dir": "", "plan_path": ""}}\n' > "$CK/.claude/specbaton.json"
+printf -- '---\nname: acme-review\n---\n| # | Pass | Scope | Ask | Default severity |\n' > "$CK/.claude/skills/acme-review/SKILL.md"
+printf '<!-- specbaton:reviewer -->\n## Reviewer agent (specbaton-reviewer)\n\n- When a change comes from a ticket, an RFC or a PRD, write it into the documents: the reviewers read only local documents.\n' > "$CK/CLAUDE.md"
+grep -qx 'summary	0 missing, 0 to ask' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: a complete setup is all ok" || no "check complete" "$(cfgv "$CK" --check 2>&1)"
+sed -i.bak '2d' "$CK/CLAUDE.md"; grep -q '^ok	rules' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: the block is found by its marker alone" || no "check: marker"
+rm -rf "$CK/.claude/skills/acme-review"; : > "$CK/CLAUDE.md"
+out="$(cfgv "$CK" --check 2>&1)"; grep -q '^missing	skill' <<<"$out" && grep -q '^missing	rules' <<<"$out" && ! grep -q 'skill_scope' <<<"$out" \
+  && ok "check: a missing skill and a missing block" || no "check missing" "$out"
+NR="$T/norev"; mkdir -p "$NR/.claude"; printf '{"version": 1}\n' > "$NR/.claude/specbaton.json"
+grep -q '^missing	reviewer' <<<"$(cfgv "$NR" --check 2>&1)" && ok "check: no reviewer section" || no "check: no reviewer section"
 missing=""
 for pair in "review.md:code" "review-followup.md:code" "reviewer-pass.md:code" "plan.md:plan" "plan-followup.md:plan"; do
   prompt="${pair%%:*}"; skill="${pair##*:}"
