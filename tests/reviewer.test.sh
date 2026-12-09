@@ -14,6 +14,8 @@ check() { # check <name> <expected exit> <actual exit> [<grep pattern in output 
   if [ -n "$pat" ] && ! grep -q -- "$pat" "${file:-$T/err}"; then echo "FAIL $name: no \"$pat\" in ${file:-stderr}"; sed 's/^/    /' "${file:-$T/err}" | head -8; fail=$((fail + 1)); return; fi
   echo "ok   $name"; pass=$((pass + 1))
 }
+ok() { echo "ok   $1"; pass=$((pass + 1)); }
+no() { echo "FAIL $1"; [ -n "${2:-}" ] && printf '%s\n' "$2" | sed 's/^/    /' | head -8; fail=$((fail + 1)); }
 
 # The workspace: a private root repo whose .gitignore is an allowlist, with a team repo inside.
 W="$T/ws"; mkdir -p "$W/.claude" "$W/api" "$W/.obsidian" "$W/graphify-out"
@@ -157,6 +159,34 @@ v="$(python3 "$SCRIPTS/reviewer_config.py" "$W" --key implement_enabled)"
 mkdir -p "$T/impl-rev/.claude"; printf '{"version": 1, "implement": {"enabled": true}}\n' > "$T/impl-rev/.claude/specbaton.json"
 v="$(python3 "$SCRIPTS/reviewer_config.py" "$T/impl-rev" --key implement_enabled)"
 [ "$v" = "true" ] && { echo "ok   implement_enabled true when on"; pass=$((pass + 1)); } || { echo "FAIL implement_enabled on: $v"; fail=$((fail + 1)); }
+
+# Roles: legacy fallback, new settings, defaults and paths.
+cfgv() { python3 "$SCRIPTS/reviewer_config.py" "$1" "${@:2}"; }
+[ "$(cfgv "$W" --role integration | sed -n 's/^cli=//p')" = "agy" ] && [ "$(cfgv "$W" --role file | sed -n 's/^cli=//p')" = "off" ] \
+  && [ "$(cfgv "$W" --role plan | sed -n 's/^cli=//p')" = "agy" ] && ok "roles: old settings fall back (file off)" || no "roles: legacy fallback" "$(cfgv "$W" --role file 2>&1)"
+RS="$T/roles"; mkdir -p "$RS/.claude"
+cat > "$RS/.claude/specbaton.json" <<'EOF'
+{"version": 1, "memory_dir": "mem", "openspec": false, "reviewer": {"bins": {"cursor": "/opt/cursor-agent"}, "large_pr": {"files": 5},
+ "plan_path": "docs/plans/{change}.md", "tested": ["agy:m-int"],
+ "roles": {"file": {"cli": "cursor", "model": "m-file"}, "integration": {"cli": "agy", "model": "m-int", "effort": "high"},
+           "compliance": {"cli": "claude", "model": "opus"}}}}
+EOF
+r="$(cfgv "$RS" --role integration 2>&1)"
+grep -qx 'model=m-int' <<<"$r" && grep -qx 'effort=high' <<<"$r" && ok "roles: a role's model and effort" || no "roles: integration" "$r"
+grep -qx 'bin=/opt/cursor-agent' <<<"$(cfgv "$RS" --role file 2>&1)" && ok "roles: bins by CLI" || no "roles: bins" "$(cfgv "$RS" --role file 2>&1)"
+grep -qx 'cli=off' <<<"$(cfgv "$RS" --role plan 2>&1)" && ok "roles: a missing role is off" || no "roles: missing role"
+cfgv "$RS" --role nope >/dev/null 2>&1; [ $? -eq 2 ] && ok "roles: unknown role -> 2" || no "roles: unknown role"
+[ "$(cfgv "$W" --key large_pr_files)/$(cfgv "$W" --key large_pr_kb)/$(cfgv "$W" --key group_kb)/$(cfgv "$W" --key parallel)" = "10/80/30/4" ] \
+  && ok "defaults: 10 files, 80 KB, 30 KB groups, 4 at once" || no "defaults"
+[ "$(cfgv "$RS" --key large_pr_files)/$(cfgv "$RS" --key large_pr_kb)" = "5/80" ] && ok "large_pr: a partial map keeps the other default" || no "large_pr partial"
+[ "$(cfgv "$W" --key change_dir_abs)" = "$W/openspec/changes/{change}" ] && [ "$(cfgv "$W" --key plan_path_abs)" = "$W/openspec/changes/{change}/plan.md" ] \
+  && ok "change_dir: OpenSpec's folder by default" || no "change_dir with OpenSpec" "$(cfgv "$W" --key change_dir_abs)"
+[ "$(cfgv "$RS" --key change_dir_abs)" = "$RS/mem/changes/{change}" ] && [ "$(cfgv "$RS" --key plan_path_abs)" = "$RS/docs/plans/{change}.md" ] \
+  && ok "change_dir: the memory layer without OpenSpec, plan_path set" || no "change_dir without OpenSpec" "$(cfgv "$RS" --key change_dir_abs)"
+[ "$(cfgv "$W" --key roles_set)/$(cfgv "$RS" --key roles_set)" = "false/true" ] && [ "$(cfgv "$RS" --key tested)" = "agy:m-int" ] \
+  && ok "roles_set and tested" || no "roles_set or tested"
+AO="$T/alloff"; mkdir -p "$AO/.claude"; printf '{"reviewer": {"roles": {"integration": {"cli": "off"}}, "pass_model": "off"}}\n' > "$AO/.claude/specbaton.json"
+[ "$(for r in plan file integration compliance; do cfgv "$AO" --role $r | sed -n 's/^cli=//p'; done | sort -u)" = "off" ] && ok "roles: every role off" || no "roles: all off"
 missing=""
 for pair in "review.md:code" "review-followup.md:code" "reviewer-pass.md:code" "plan.md:plan" "plan-followup.md:plan"; do
   prompt="${pair%%:*}"; skill="${pair##*:}"

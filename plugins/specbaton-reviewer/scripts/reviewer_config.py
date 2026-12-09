@@ -4,6 +4,9 @@
 Usage:
     reviewer_config.py [project dir]                 all settings, one KEY=value per line
     reviewer_config.py [project dir] --key KEY       one value, or nothing when unset
+    reviewer_config.py [project dir] --role ROLE     a review role's resolved settings, four lines: cli=, bin=, model=,
+                                                     effort= (ROLE: plan, file, integration or compliance; cli=off
+                                                     when the role is off)
     reviewer_config.py [project dir] --custom-args MODEL RESUME_ID PROMPT_FILE
                                                      the custom adapter's command, NUL-separated
 
@@ -12,6 +15,17 @@ layer's settings (memory_dir, status_path) come from the same file when the spec
 implement_enabled (specbaton's delegated implementation, which the plan's summary offers when it's on). The project
 root is the given dir (default: $CLAUDE_PROJECT_DIR, else the current dir) or the nearest folder above it that has
 .claude/specbaton.json.
+
+Roles. Each review role has its own CLI and model in "reviewer.roles" ({"file": {"cli": "cursor", "model": "…"}, …}). A
+role that's missing, or whose cli is "off", is off. Settings without "roles" (written before 0.3.0) fall back: plan
+uses cli and plan_model, integration and compliance use cli and review_model, and file is off. A role's bin comes from
+"bins" (a map by CLI), else from the top-level bin when the role's cli is the top-level cli; its effort falls back to
+the top-level effort.
+
+Besides the keys, it prints large_pr_files and large_pr_kb (from the "large_pr" map), roles_set, <role>_cli and
+<role>_model for each role, change_dir_abs (the folder of a change's plan.md and reviews: change_dir, else OpenSpec's
+change folder, else <memory_dir>/changes/{change} without OpenSpec) and plan_path_abs (plan_path, else
+<change_dir_abs>/plan.md). {change} stays in both, for the caller to replace.
 
 Exit codes: 0 found, 1 no settings file, 2 the file isn't valid JSON or a custom command is missing.
 """
@@ -32,7 +46,16 @@ DEFAULTS = {
     "cursor_mode": "ask",
     "runs_dir": "",
     "max_rounds": "3",
+    "large_pr_files": "10",
+    "large_pr_kb": "80",
+    "group_kb": "30",
+    "parallel": "4",
+    "change_dir": "",
+    "plan_path": "",
+    "tested": "",
 }
+
+ROLES = ("plan", "file", "integration", "compliance")
 
 
 def find_root(start):
@@ -54,15 +77,89 @@ def load(start):
         return root, json.load(fh)
 
 
+def resolve_role(rev, role):
+    """A review role's cli, bin, model and effort; cli is "off" when the role is off."""
+    if "roles" in rev:
+        spec = (rev.get("roles") or {}).get(role) or {}
+        cli = str(spec.get("cli") or "off")
+        model = str(spec.get("model") or "")
+        effort = str(spec.get("effort") or rev.get("effort") or "")
+    else:
+        cli = str(rev.get("cli") or "") if role != "file" else ""
+        model = str(rev.get("plan_model" if role == "plan" else "review_model") or "")
+        effort = str(rev.get("effort") or "")
+        cli = cli or "off"
+    if cli == "off":
+        return {"cli": "off", "bin": "", "model": "", "effort": ""}
+    bins = rev.get("bins") or {}
+    binary = bins.get(cli) or (rev.get("bin") if cli == rev.get("cli") else "") or ""
+    return {"cli": cli, "bin": str(binary), "model": model, "effort": effort}
+
+
+def flat_values(root, cfg):
+    """Every setting the script prints, as strings."""
+    rev = cfg.get("reviewer") or {}
+    values = dict(DEFAULTS)
+    for k, v in rev.items():
+        if k in ("exclude", "tested") and isinstance(v, list):
+            values[k] = " ".join(str(x) for x in v)
+        elif not isinstance(v, (dict, list)):
+            values[k] = v
+    large = rev.get("large_pr") or {}
+    for k in ("files", "kb"):
+        if large.get(k) not in (None, ""):
+            values["large_pr_" + k] = large[k]
+    spec = rev.get("custom") or {}
+    values["custom_output"] = spec.get("output", "text")
+    values["custom_text_field"] = spec.get("text_field", "")
+    values["custom_id_field"] = spec.get("id_field", "")
+    values["custom_resume"] = "true" if spec.get("resume_args") else "false"
+    values["root"] = root
+    mem = str(cfg.get("memory_dir", "."))
+    values["memory_dir_abs"] = mem if os.path.isabs(mem) else os.path.normpath(os.path.join(root, mem))
+    values["memory_outside_root"] = "false" if (values["memory_dir_abs"] + os.sep).startswith(root + os.sep) or values["memory_dir_abs"] == root else "true"
+    status = str(cfg.get("status_path", "openspec/changes/{change}/status.md"))
+    values["status_path_abs"] = status if os.path.isabs(status) else os.path.join(root, status)
+    values["openspec"] = "true" if cfg.get("openspec", True) else "false"
+    impl = cfg.get("implement")
+    values["implement_enabled"] = "true" if isinstance(impl, dict) and impl.get("enabled") else "false"
+    values["roles_set"] = "true" if "roles" in rev else "false"
+    for role in ROLES:
+        r = resolve_role(rev, role)
+        values[role + "_cli"] = r["cli"]
+        values[role + "_model"] = r["model"]
+    change_dir = str(values["change_dir"] or "")
+    if change_dir:
+        values["change_dir_abs"] = change_dir if os.path.isabs(change_dir) else os.path.join(root, change_dir)
+    elif values["openspec"] == "true":
+        values["change_dir_abs"] = os.path.join(root, "openspec", "changes", "{change}")
+    else:
+        values["change_dir_abs"] = os.path.join(values["memory_dir_abs"], "changes", "{change}")
+    plan = str(values["plan_path"] or "")
+    if plan:
+        values["plan_path_abs"] = plan if os.path.isabs(plan) else os.path.join(root, plan)
+    else:
+        values["plan_path_abs"] = os.path.join(values["change_dir_abs"], "plan.md")
+    for k, v in list(values.items()):
+        if isinstance(v, bool):
+            values[k] = "true" if v else "false"
+    return values
+
+
 def main(argv):
     positional = []
     i = 0
     key = None
+    role = None
     custom = None
     while i < len(argv):
         a = argv[i]
         if a == "--key":
             key = argv[i + 1] if i + 1 < len(argv) else ""
+            i += 2
+            continue
+        if a == "--role":
+            role = argv[i + 1] if i + 1 < len(argv) else ""
             i += 2
             continue
         if a == "--custom-args":
@@ -103,29 +200,15 @@ def main(argv):
         sys.stdout.write("\0".join(out) + "\0")
         return 0
 
-    values = dict(DEFAULTS)
-    for k, v in rev.items():
-        if k == "exclude" and isinstance(v, list):
-            values[k] = " ".join(v)
-        elif not isinstance(v, (dict, list)):
-            values[k] = v
-    spec = rev.get("custom") or {}
-    values["custom_output"] = spec.get("output", "text")
-    values["custom_text_field"] = spec.get("text_field", "")
-    values["custom_id_field"] = spec.get("id_field", "")
-    values["custom_resume"] = "true" if spec.get("resume_args") else "false"
-    values["root"] = root
-    mem = str(cfg.get("memory_dir", "."))
-    values["memory_dir_abs"] = mem if os.path.isabs(mem) else os.path.normpath(os.path.join(root, mem))
-    values["memory_outside_root"] = "false" if (values["memory_dir_abs"] + os.sep).startswith(root + os.sep) or values["memory_dir_abs"] == root else "true"
-    status = str(cfg.get("status_path", "openspec/changes/{change}/status.md"))
-    values["status_path_abs"] = status if os.path.isabs(status) else os.path.join(root, status)
-    values["openspec"] = "true" if cfg.get("openspec", True) else "false"
-    impl = cfg.get("implement")
-    values["implement_enabled"] = "true" if isinstance(impl, dict) and impl.get("enabled") else "false"
-    for k, v in list(values.items()):
-        if isinstance(v, bool):
-            values[k] = "true" if v else "false"
+    if role is not None:
+        if role not in ROLES:
+            print(f"specbaton-reviewer: unknown role {role!r} (plan, file, integration or compliance)", file=sys.stderr)
+            return 2
+        for k, v in resolve_role(rev, role).items():
+            print(f"{k}={v}")
+        return 0
+
+    values = flat_values(root, cfg)
     if key is not None:
         v = values.get(key, "")
         if str(v) != "":
