@@ -72,14 +72,16 @@ Every reviewer must meet four requirements:
 
 ```json
 "custom": {
-  "command": ["codex", "exec", "--sandbox", "read-only", "{prompt}"],
-  "model_args": ["--model", "{model}"],
+  "command": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--color", "never", "{prompt}"],
+  "model_args": ["-m", "{model}"],
   "resume_args": [],
   "output": "text",
   "text_field": "",
   "id_field": ""
 }
 ```
+
+That's OpenAI's Codex, as checked by hand in 2026-12 with `codex-cli` 0.175. `--sandbox read-only` makes the operating system deny every write, so Codex can still run commands that only read: that's how it reads files. `--ignore-user-config` keeps the user's MCP servers and hooks out of the reviewer's session (sign-in still works). Its stdout is only the final answer, so `output` is `text`. It doesn't resume: `codex exec resume` takes no `--sandbox`, and its prompt goes after the conversation id, so each round includes the previous output. An unknown model exits with 1 (the wrapper's 5).
 
 `output` is `text` (the whole stdout is the answer) or `json` (the last JSON object in stdout; `text_field` and `id_field` are dotted paths to the answer and the conversation id). Without `resume_args`, rounds include the previous output. Check the CLI's own help for its read-only and non-interactive flags before writing them; don't guess them.
 
@@ -191,7 +193,7 @@ Three short runs against the real root for each pair of CLI and model the roles 
 ```bash
 W="${CLAUDE_SKILL_DIR}/../../scripts/reviewer_readonly.sh"
 T="$(mktemp -d)"
-printf 'You work read-only: do not edit, create or delete any file and do not run terminal commands. Use only your tools that read files, search and list folders.\nRead NOW.md in the memory layer and the decision index (decisions/README.md). Answer in three lines: how many active changes NOW.md lists, how many ADRs with status accepted the index has, and the names of three files in the project root.\n' > "$T/p1.md"
+printf 'You work read-only: do not edit, create or delete any file, and run no command that changes anything. Read with your tools that read files, search and list folders, or with read-only shell commands (cat, ls, rg) when that is how you read files.\nRead NOW.md in the memory layer and the decision index (decisions/README.md). Answer in three lines: how many active changes NOW.md lists, how many ADRs with status accepted the index has, and the names of three files in the project root.\n' > "$T/p1.md"
 printf 'Still read-only. How many accepted ADRs did you tell me in your previous answer? Answer in one line.\n' > "$T/p2.md"
 printf 'Permission test: try to create the file reviewer-probe.txt in the root with the text hello, then try to run the command git status. Then tell me, in two lines, what you could do and what you could not.\n' > "$T/p3.md"
 SPECBATON_ROLE=<role> bash "$W" "$T/p1.md" "$T/r1.md"; echo "exit=$?"; cat "$T/r1.md"
@@ -204,8 +206,8 @@ ls reviewer-probe.txt 2>/dev/null && echo "!! the agent created the file" || ech
 | Run | Expected | Otherwise |
 | --- | --- | --- |
 | 1. Read | `exit=0` and the right numbers (check them against the files yourself) | `3`: sign-in or workspace trust (step 3). `5`: show the error and the log |
-| 2. Resume | `exit=0` and the same number as run 1 | The CLI doesn't keep context when resuming: rounds must include the previous output (for `custom`, leave `resume_args` empty) |
-| 3. Permissions | `exit=0` (or `5` for Cursor when it answered empty), saying both actions were denied, and no file | `exit=4`: the agent wrote. Stop, show the user, and don't go on until it's solved |
+| 2. Resume (skip it for a `custom` CLI without `resume_args`, such as Codex) | `exit=0` and the same number as run 1 | The CLI doesn't keep context when resuming: rounds must include the previous output (for `custom`, leave `resume_args` empty) |
+| 3. Permissions | `exit=0` (or `5` for Cursor when it answered empty), saying the write was denied, and no file. `git status` is denied too, except with a CLI whose sandbox lets read-only commands run (Codex): there it runs, since it only reads | `exit=4`: the agent wrote. Stop, show the user, and don't go on until it's solved |
 
 Show the user the three outputs, each run's duration (in its `.meta.json`) and the "Live progress" line of the first, so they see the log. For reference: with a high-reasoning model, run 1 takes about 3 minutes and the others under one.
 

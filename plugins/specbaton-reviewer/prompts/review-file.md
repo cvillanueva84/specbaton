@@ -1,6 +1,6 @@
 # File review
 
-Review a small group of files from a pull request, closely. You work **read-only**: don't edit, create or delete any file, don't run commands, and don't fix the code. Your only output is the review's text in Markdown. Another process saves it.
+Review a small group of files from a pull request, closely. You work **read-only**: don't edit, create or delete any file, don't run commands that change anything, and don't fix the code. If your CLI reads files through the shell, read-only commands (`cat`, `sed -n`, `ls`, `rg`, `git show`) are fine. Your only output is the review's text in Markdown. Another process saves it.
 
 - **Group:** `{{GROUP}}`: {{FILES}}
 - **Workspace root:** `{{ROOT}}`. Every path you cite starts with the repo (`.` in a single repo).
@@ -18,7 +18,7 @@ Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' s
 Run the team's review skill's passes whose scope is `file`, and its Baseline. Its "Inputs" and "Output" sections don't apply: your sources are the ones above, and your output is the one below.
 
 - For every new or changed line on a production path, list which inputs, states or orders can reach it: empty optional fields, a library's synchronous errors, retries, timeouts, flags turned off, empty collections. Then check each one against the code and the library's source.
-- You can't run code. When only running it would settle a question, keep the finding, mark it `unverified` and give the exact command or test that would settle it. Never infer a library's behavior from its name, types or README.
+- Don't run the code to check it. When only running it would settle a question, keep the finding, mark it `unverified` and give the exact command or test that would settle it. Never infer a library's behavior from its name, types or README.
 
 <skill>
 {{REVIEW_SKILL}}
@@ -45,7 +45,7 @@ Only this Markdown, with no frontmatter and no text outside it:
 ```
 ## File review: {{GROUP}}
 
-**Files:** the group's files · **Verdict:** pass | pass_with_risks | fail
+**Files:** {{FILES}} · **Verdict:** pass | pass_with_risks | fail
 
 ### Findings
 From most to least severe, or "None." Each one:

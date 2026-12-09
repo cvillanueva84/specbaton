@@ -256,6 +256,11 @@ bad=""; for f in review-file.md review-integration.md review-compliance.md revie
 [ -z "$bad" ] && ok "prompts: the shared finding format" || no "prompts without the shared finding format:$bad"
 bad=""; for f in review-file.md review-integration.md reviewer-pass.md; do grep -q "Don't read \`openspec/\`" "$R/prompts/$f" 2>/dev/null || bad="$bad $f"; done
 [ -z "$bad" ] && ok "prompts: file and integration don't read the author's reasoning" || no "prompts that don't forbid the author's reasoning:$bad"
+bad=""; for f in review-file.md review-integration.md review-compliance.md plan.md; do
+  grep -q "don't run commands that change anything" "$R/prompts/$f" || bad="$bad $f"; grep -q "don't run commands," "$R/prompts/$f" && bad="$bad $f(bare)"
+done; [ -z "$bad" ] && ok "CLI prompts: reading commands allowed, changing ones not (Codex reads through the shell)" || no "CLI prompts forbid every command:$bad"
+grep -q 'read-only shell commands' "$R/skills/setup/SKILL.md" && grep -qF '"--ignore-user-config"' "$R/skills/setup/SKILL.md" \
+  && ok "setup: the read test lets a shell-reading CLI read, and the Codex example is the checked one" || no "setup: Codex"
 grep -q 'python3 -B' "$R/prompts/reviewer-pass.md" && grep -q 'nothing inside the workspace' "$R/prompts/reviewer-pass.md" && ok "reviewer pass: no caches in the workspace" || no "reviewer pass: caches"
 grep -q 'TICKET_PATH\|RFC_PATH' "$R/prompts/reviewer-pass.md" && no "reviewer pass still reads the ticket" || ok "reviewer pass: no ticket or RFC"
 grep -q '^### Spec coverage' "$R/prompts/review-compliance.md" 2>/dev/null && ok "compliance keeps spec coverage" || no "compliance: spec coverage"

@@ -1,6 +1,6 @@
 # Integration review
 
-Review a pull request for what crosses files. You work **read-only**: don't edit, create or delete any file, don't run commands, and don't fix the code. Your only output is the review's text in Markdown. Another process saves it.
+Review a pull request for what crosses files. You work **read-only**: don't edit, create or delete any file, don't run commands that change anything, and don't fix the code. If your CLI reads files through the shell, read-only commands (`cat`, `sed -n`, `ls`, `rg`, `git show`) are fine. Your only output is the review's text in Markdown. Another process saves it.
 
 - **Change:** `{{CHANGE}}`
 - **Workspace root:** `{{ROOT}}`. Every path you cite starts with the repo (`.` in a single repo).
@@ -24,7 +24,7 @@ Run the team's review skill's passes whose scope is in: {{PASSES}}. Its "Inputs"
 
 - **When `file` isn't in that list,** other reviewers check each file closely: report only what crosses files. That means a change in one place that breaks, or isn't matched by, another: callers and other consumers, shared types and error shapes, config keys and flags, deploy and rollout order, and claims in the pull request's text that the code doesn't back.
 - **When `file` is in it,** no one else reviews the files one by one: check the files themselves too, the skill's Baseline included.
-- **You can't run code.** When only running it would settle a question, keep the finding, mark it `unverified` and give the exact command or test that would settle it. Never infer a library's behavior from its name, types or README.
+- **Don't run the code to check it.** When only running it would settle a question, keep the finding, mark it `unverified` and give the exact command or test that would settle it. Never infer a library's behavior from its name, types or README.
 
 <skill>
 {{REVIEW_SKILL}}

@@ -188,7 +188,7 @@ Open the memory layer as an [Obsidian](https://obsidian.md) vault for a dashboar
 | `claude` | Claude Code with another model | `--tools "Read,Grep,Glob"`, no MCP tools, no user or project settings (so no hooks or plugins) | `--resume <id>` |
 | `custom` | Any CLI | Its own read-only mode | When it supports it; otherwise each round carries the previous output |
 
-Each review role picks its own CLI and model, so one project can review with Cursor, Antigravity and Claude at once. Whatever the CLI, the real guarantee is the wrapper's: a git snapshot of the root, every nested repo and an external memory layer before and after the run, plus a search for files changed during it. If anything changed, it stops with exit code 4 and reverts nothing.
+Each review role picks its own CLI and model, so one project can review with Cursor, Antigravity and Claude at once. OpenAI's Codex works as `custom`, with the command the setup offers: its read-only sandbox denies every write, so it reads through read-only shell commands, and it doesn't resume, so each round carries the previous output. Whatever the CLI, the real guarantee is the wrapper's: a git snapshot of the root, every nested repo and an external memory layer before and after the run, plus a search for files changed during it. If anything changed, it stops with exit code 4 and reverts nothing.
 
 A reviewer from another model family brings other blind spots. Claude reviewing Claude works, and still brings a session with no memory of how the code was written, but it shares more of them: pick at least a different model, and remember it spends from the same account.
 
@@ -281,7 +281,7 @@ Version 0.5.2 (memory) and 0.3.0 (reviewer), early. See [CHANGELOG.md](CHANGELOG
 - `bash tests/implement.test.sh` checks how `tasks.py` splits a change's tasks into units, the working-tree snapshots of `snapshot.sh` (a same-size edit in the same second included), and that the implementer's prompt and every skill's scripts line up.
 - `bash tests/reviewer.test.sh` checks the wrapper with fake CLIs for the four adapters (answers, resume flags, denied actions, writes inside repos and inside ignored folders, unknown models, usage limits and secret masking), each role's settings and the old settings' fallback, the setup's check of an existing setup, the grouping of a big pull request's files, the batch runner's parallel cap and time limit, and that the prompts, the skills and the review skill template line up.
 - `claude plugin validate .` checks the marketplace and each plugin's manifest.
-- The read-only behavior of each real CLI was checked by hand in November 2026, against Cursor's CLI, Antigravity 1.5.1 and Claude Code 2.1.
+- The read-only behavior of each real CLI was checked by hand in November 2026, against Cursor's CLI, Antigravity 1.5.1 and Claude Code 2.1, and Codex 0.175 as `custom` in December 2026.
 
 Issues and pull requests are welcome. Run the tests before opening one.
 
