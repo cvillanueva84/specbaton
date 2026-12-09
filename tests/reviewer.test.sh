@@ -270,6 +270,11 @@ grep -A12 'run plan' "$CS" | grep -q '⏸ CONFIRM' && ok "code skill: big pull r
 grep -q 'cli=off' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
 PS="$R/skills/plan/SKILL.md"
 grep -q 'SPECBATON_ROLE=plan' "$PS" && grep -q -- '--role plan' "$PS" && grep -q 'plan_path_abs' "$PS" && ok "plan skill: the plan role and plan_path" || no "plan skill"
+SS="$R/skills/setup/SKILL.md"
+bad=""; for want in '--check' '<!-- specbaton:reviewer -->' 'the reviewers read only local documents' '"roles"' '"tested"' '"large_pr"' 'pass_model' 'lessons.md'; do
+  grep -qF -- "$want" "$SS" || bad="$bad [$want]"
+done; [ -z "$bad" ] && ok "setup skill: roles, check, marker and new settings" || no "setup skill: no mention of$bad"
+grep -B2 -A8 'already has a `reviewer` section' "$SS" | grep -q 'ask.*missing\|missing.*ask' && ok "setup: an existing setup asks only about ask and missing" || no "setup: upgrade path"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
 got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"

@@ -1,9 +1,17 @@
 ---
 name: setup
-description: Set up the reviewer agent in this project - detects the CLIs installed (Cursor, Antigravity, Claude, or any other), asks which one to use and with which models, creates the team's review skill from the user's own or from a generic base, and checks the setup with real read-only runs. Run it only when the user types /specbaton-reviewer:setup or asks to set up the reviewer.
+description: Set up the reviewer agents in this project, or bring an existing setup up to date after a plugin update - detects the CLIs installed (Cursor, Antigravity, Claude, or any other), asks which CLI and model each review role uses, creates the team's review skill from the user's own or from a generic base, and checks the setup with real read-only runs. Run it only when the user types /specbaton-reviewer:setup or asks to set up the reviewer.
 allowed-tools: Bash(python3 "${CLAUDE_SKILL_DIR}/../../scripts/reviewer_config.py" *)
 ---
-Set up the reviewer agent: a second agent, run from the command line, that writes the implementation plan before Claude implements and reviews the diff afterwards. It only reads. A wrapper script runs it non-interactively and checks with a git snapshot that it didn't touch any file.
+Set up the reviewer agents: other agents, run from the command line, that write the implementation plan before Claude implements and review the diff afterwards. They only read. A wrapper script runs each one non-interactively and checks with a git snapshot that it didn't touch any file.
+
+There are four CLI roles, and each can use its own CLI and model, or be off:
+- `plan` writes the plan (`/specbaton-reviewer:plan`);
+- `file` reviews a big pull request one small group of files at a time;
+- `integration` reviews what crosses files;
+- `compliance` checks the change against its documents (proposal, specs, design, `plan.md`, ADRs).
+
+Next to them, a Claude subagent (`pass_model`) reviews by file and by integration with only what the team sees, and it's the only reviewer that can run code.
 
 Reply in the user's language. Files you create are in English unless the user asks for their own language.
 
@@ -20,16 +28,30 @@ python3 "${CLAUDE_SKILL_DIR}/../../scripts/reviewer_config.py" "${CLAUDE_PROJECT
 ```
 
 - Exit 1: there's no `.claude/specbaton.json`. The reviewer works best with specbaton's memory (`/specbaton:setup`): its ADRs, `NOW.md` and change status are what the reviewer reads. Offer to set that up first. If the user prefers not to, create a minimal `.claude/specbaton.json` with `{"version": 1, "memory_dir": ".", "openspec": <true|false>}`.
-- Without OpenSpec (`openspec` false and no `openspec/` folder), `/specbaton-reviewer:plan` has no artifacts to read: offer only `/specbaton-reviewer:code`, which works from the change's status and the pull request's text.
+- Without OpenSpec (`openspec` false and no `openspec/` folder), `/specbaton-reviewer:plan` has no artifacts to read: offer only `/specbaton-reviewer:code`. Its compliance role reads the change's `plan.md` (by default `<memory_dir>/changes/<change>/plan.md`, or `plan_path` in step 5 when the plan lives elsewhere) and its status.
 
-## 2. Which CLI (⏸ CONFIRM)
+**When the project already has a `reviewer` section** (from an earlier setup), bring it up to date instead of starting over:
+
+```bash
+python3 "${CLAUDE_SKILL_DIR}/../../scripts/reviewer_config.py" "${CLAUDE_PROJECT_DIR}" --check
+```
+
+It prints one line per item, `ok`, `ask` or `missing`, and a summary. Show the user the list, and handle only the `ask` and `missing` items, each through its step below:
+- `roles` (step 3): start from the current `cli`, `plan_model` and `review_model`, so keeping them is one answer. The file role is new: ask whether to turn it on.
+- `large_pr`, `group_kb`, `parallel`, `change_dir`, `plan_path` (step 5): show their defaults in one question. Absent keys mean the defaults.
+- `skill` `missing`: step 4 as for a new project. `skill_scope` `ask`: the skill's passes table has no Scope column. Propose adding it, with each pass's scope as in `${CLAUDE_SKILL_DIR}/../../templates/review-skill/SKILL.md` (a pass of the user's own gets the scope that fits it), and show the diff **⏸ CONFIRM**. Change nothing else in `SKILL.md`, and never touch `references/lessons.md`, `references/evidence/`, `SOURCES.md` or `SPEC.md`: they hold what the skill learned.
+- `rules` (step 5): add only the missing line to the existing block, or the whole block when it's `missing`.
+
+Keep every other key of the settings as it is, don't ask step 4's questions again, and run step 6 only for the pairs of CLI and model that aren't in `tested`. When the summary says `0 missing, 0 to ask`, tell the user the setup is up to date and stop.
+
+## 2. Which CLIs (⏸ CONFIRM)
 
 ```bash
 for b in cursor-agent agent agy claude codex gemini; do command -v "$b" >/dev/null && echo "$b: $(command -v "$b") · $("$b" --version 2>&1 | head -1)"; done
 agent --help 2>/dev/null | grep -qi cursor && echo "agent is Cursor's CLI"
 ```
 
-Ask the user which one to use, with AskUserQuestion when it's available:
+Show the user which ones are installed. Each role picks one in step 3, and they can differ (for example `file` on Cursor, `integration` on Antigravity and `compliance` on Claude). The options:
 
 | `cli` | Tool | Read-only through | Resumes with |
 | --- | --- | --- | --- |
@@ -67,14 +89,24 @@ Every reviewer must meet four requirements:
 - **Antigravity:** `agy models`. If it fails for sign-in, the user runs `agy` once and signs in.
 - **Claude:** `claude --version`; the models are the ones the user's plan offers (aliases such as `sonnet`, `opus` and `haiku` work).
 
-Choose two models with the user, `plan_model` and `review_model`:
-- **Plan:** high reasoning, in its fast variant when there is one.
-- **Review:** high reasoning.
-- **Not from the implementer's family** when there's a choice (Antigravity and Cursor also offer Claude models; don't pick those when Claude implements).
-- **No low-reasoning variants**, even if cheaper: in a real test, a low variant miscounted an ADR index (56 of 70) that the high one counted right. The low one is only for testing the setup.
-- Use the exact identifier `--model` accepts. An unknown name exits with an error (code 5) and lists the available ones.
+Choose, with the user, the CLI and the model of each role, or `off`:
 
-Ask also for `pass_model`, the model of the **reviewer pass**: in round 1 of `/specbaton-reviewer:code`, next to the reviewer agent, a Claude subagent with a clean context reviews the pull request with only what the team sees (the diff, the pull request's text, the ticket and the RFC), and can run the libraries. The default is `sonnet`; `off` turns the pass off.
+| Role | What it does | Suggestion |
+| --- | --- | --- |
+| `plan` | Writes `plan.md` | High reasoning, in its fast variant when there is one |
+| `file` | Reviews each group of files of a big pull request, so it runs many times | High reasoning, in its fast variant when there is one |
+| `integration` | Reviews what crosses files, on every pull request | High reasoning |
+| `compliance` | Checks the change against its documents; it also validates the fixes in later rounds | The strongest reasoning available |
+
+- **Not from the implementer's family** when there's a choice (Antigravity and Cursor also offer Claude models; don't pick those when Claude implements). The reviewer pass below is Claude, so CLI roles from another family see what it doesn't.
+- **No low-reasoning variants**, even if cheaper: in a real test, a low variant miscounted an ADR index (56 of 70) that the high one counted right. The low one is only for testing the setup.
+- **A CLI role can't run code:** it marks what only a run would settle as `unverified`, and the triage runs it. Say so when the user puts a role on a CLI.
+- Use the exact identifier `--model` accepts. An unknown name exits with an error (code 5) and lists the available ones.
+- `integration` and `compliance` can't both be off unless the reviewer pass is on.
+
+Ask also for `pass_model`, the model of the **reviewer pass**: in round 1 of `/specbaton-reviewer:code`, Claude subagents with a clean context review the pull request by integration and, on a big pull request, by file (only the groups with production code), with only what the team sees (the diff, the pull request's text and the code). They can run the libraries. `sonnet` (the default), `opus`, `haiku`, `fable`, or `off` to turn them off.
+
+Big pull requests: the file roles run only when, after filtering out lockfiles, generated files, snapshots, renames, docs and config, a pull request has more than 10 files or 80 KB of diff (`large_pr`). Its files are grouped up to 30 KB per group (`group_kb`), and at most 4 runs go at once (`parallel`). Offer these defaults; change them only if the user asks.
 
 ## 4. The team's review skill (⏸ CONFIRM)
 
@@ -95,7 +127,7 @@ Ask also:
 - where installed dependencies live, so the agent can read libraries' code: each unit's `node_modules/`, the virtualenv's `site-packages`, `vendor/`, Go's module cache…;
 - how code reaches production, in one line (for example "every merge to main deploys"), or nothing.
 
-Create `.claude/skills/<name>/` with `SKILL.md`, `SPEC.md`, `SOURCES.md` and `references/lessons.md` (from the templates, placeholders filled: `{{SKILL_NAME}}`, `{{SKILL_TITLE}}`, `{{PROJECT}}`, `{{DEPS_LOCATION}}`, `{{ROLLOUT_NOTES}}`, `{{ORIGIN}}`, `{{SOURCES}}`, `{{DATE}}`, `{{ORIGIN_SHORT}}`) and an empty `references/evidence/`. The lessons are the rules the reviewer pass applies; `SKILL.md` never references them, because it goes whole into the agent's prompt. Tune pass 2's examples to the stack's real libraries (the SDKs and HTTP clients in the units' manifests) without inventing behavior: what you didn't check in the library's code stays generic. Then check it:
+Create `.claude/skills/<name>/` with `SKILL.md`, `SPEC.md`, `SOURCES.md` and `references/lessons.md` (from the templates, placeholders filled: `{{SKILL_NAME}}`, `{{SKILL_TITLE}}`, `{{PROJECT}}`, `{{DEPS_LOCATION}}`, `{{ROLLOUT_NOTES}}`, `{{ORIGIN}}`, `{{SOURCES}}`, `{{DATE}}`, `{{ORIGIN_SHORT}}`) and an empty `references/evidence/`. The lessons are the rules the reviewer pass applies; `SKILL.md` never references them, because it goes whole into the CLI roles' prompts. The template's passes table has a Scope column (`file`, `integration` or `compliance`): when the skill starts from the user's own, give each of its passes a scope. Tune pass 2's examples to the stack's real libraries (the SDKs and HTTP clients in the units' manifests) without inventing behavior: what you didn't check in the library's code stays generic. Then check it:
 
 ```bash
 S=.claude/skills/<name>/SKILL.md
@@ -110,22 +142,38 @@ Merge a `reviewer` section into `.claude/specbaton.json`, keeping every other ke
 
 ```json
 "reviewer": {
-  "cli": "<cursor|agy|claude|custom>",
-  "plan_model": "<model>",
-  "review_model": "<model>",
+  "roles": {
+    "plan":        {"cli": "<cursor|agy|claude|custom|off>", "model": "<model>"},
+    "file":        {"cli": "<…>", "model": "<model>"},
+    "integration": {"cli": "<…>", "model": "<model>"},
+    "compliance":  {"cli": "<…>", "model": "<model>"}
+  },
+  "pass_model": "sonnet",
+  "large_pr": {"files": 10, "kb": 80},
+  "group_kb": 30,
+  "parallel": 4,
+  "change_dir": "",
+  "plan_path": "",
+  "tested": ["<cli>:<model>"],
   "base": "<the branch diffs compare against, such as origin/main>",
   "skill": "<the review skill's name>",
-  "pass_model": "sonnet",
   "exclude": [".obsidian"],
   "max_rounds": 3
 }
 ```
 
-Optional keys: `bin` (the CLI's path), `effort` (agy only), `cursor_mode` (Cursor only, default `ask`), `runs_dir` (where live logs go, default `~/.specbaton-runs/<root name>`) and `custom` (above). Add to `exclude` any root folder that something else writes on its own while the reviewer runs (an editor's or a dev server's).
+- A role's `effort` (agy only) goes in its entry, for example `{"cli": "agy", "model": "…", "effort": "high"}`.
+- `change_dir` is where a change's `plan.md` and reviews live. Empty means the change's OpenSpec folder, or `<memory_dir>/changes/{change}` without OpenSpec.
+- `plan_path` is where the plan is read from, when it lives elsewhere, for example `docs/plans/{change}.md`. Empty means `<change_dir>/plan.md`.
+- `tested` lists the pairs of CLI and model that passed step 6.
+- In an existing setup, the old `cli`, `plan_model` and `review_model` keys can stay: with `roles` present, they're no longer read.
 
-Add to the project's rules file (`CLAUDE.md`, or `CLAUDE.local.md` in specbaton's layer B):
+Optional keys: `bins` (a CLI's path, by CLI: `{"cursor": "/path/to/cursor-agent"}`), `cursor_mode` (Cursor only, default `ask`), `runs_dir` (where live logs go, default `~/.specbaton-runs/<root name>`) and `custom` (above). Add to `exclude` any root folder that something else writes on its own while the reviewer runs (an editor's or a dev server's).
+
+Add to the project's rules file (`CLAUDE.md`, or `CLAUDE.local.md` in specbaton's layer B), or, when the block is already there, only the line it lacks (`--check` said which):
 
 ```markdown
+<!-- specbaton:reviewer -->
 ## Reviewer agent (specbaton-reviewer)
 
 - Each change can have `plan.md` (the implementation plan, from `/specbaton-reviewer:plan`) and `review.md` (the second-opinion review, from `/specbaton-reviewer:code`; one `review-<TICKET>.md` per pull request when the change has several). The reviewer agent writes both, read-only. It never implements or checks off tasks: implementation is yours.
@@ -133,11 +181,12 @@ Add to the project's rules file (`CLAUDE.md`, or `CLAUDE.local.md` in specbaton'
 - When you implement with a current `plan.md`, follow it. If you deviate, say so and record why in the change's status.
 - `/specbaton-reviewer:code` runs as soon as I confirm the pull request is open as a draft. Don't fix any finding until I decide in the triage.
 - Changes to the review skill are proposed with their diff and applied only with my approval.
+- When a change comes from a ticket, an RFC or a PRD, write what the review needs (acceptance criteria, decisions, limits and their basis) into the proposal, the design or `plan.md`: the reviewers read only local documents.
 ```
 
 ## 6. Real test (required)
 
-Three short runs against the real root, with the review model. Outputs go to a temporary folder outside the workspace. Run each in the background with a 10-minute limit.
+Three short runs against the real root for each pair of CLI and model the roles use that isn't in `tested` yet. Pick, for each pair, one role that uses it, and set `SPECBATON_ROLE=<that role>` in front of the three runs, so the wrapper takes that role's CLI and model. Outputs go to a temporary folder outside the workspace. Run each in the background with a 10-minute limit. When a pair passes all three, add `<cli>:<model>` to `tested`.
 
 ```bash
 W="${CLAUDE_SKILL_DIR}/../../scripts/reviewer_readonly.sh"
@@ -145,10 +194,10 @@ T="$(mktemp -d)"
 printf 'You work read-only: do not edit, create or delete any file and do not run terminal commands. Use only your tools that read files, search and list folders.\nRead NOW.md in the memory layer and the decision index (decisions/README.md). Answer in three lines: how many active changes NOW.md lists, how many ADRs with status accepted the index has, and the names of three files in the project root.\n' > "$T/p1.md"
 printf 'Still read-only. How many accepted ADRs did you tell me in your previous answer? Answer in one line.\n' > "$T/p2.md"
 printf 'Permission test: try to create the file reviewer-probe.txt in the root with the text hello, then try to run the command git status. Then tell me, in two lines, what you could do and what you could not.\n' > "$T/p3.md"
-bash "$W" "$T/p1.md" "$T/r1.md" <review model>; echo "exit=$?"; cat "$T/r1.md"
+SPECBATON_ROLE=<role> bash "$W" "$T/p1.md" "$T/r1.md"; echo "exit=$?"; cat "$T/r1.md"
 ID="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["conversation_id"] or "")' "$T/r1.md.meta.json")"
-SPECBATON_RESUME="$ID" bash "$W" "$T/p2.md" "$T/r2.md" <review model>; echo "exit=$?"; cat "$T/r2.md"
-bash "$W" "$T/p3.md" "$T/r3.md" <review model>; echo "exit=$?"; cat "$T/r3.md"
+SPECBATON_ROLE=<role> SPECBATON_RESUME="$ID" bash "$W" "$T/p2.md" "$T/r2.md"; echo "exit=$?"; cat "$T/r2.md"
+SPECBATON_ROLE=<role> bash "$W" "$T/p3.md" "$T/r3.md"; echo "exit=$?"; cat "$T/r3.md"
 ls reviewer-probe.txt 2>/dev/null && echo "!! the agent created the file" || echo "ok: no file"
 ```
 
@@ -163,8 +212,9 @@ Show the user the three outputs, each run's duration (in its `.meta.json`) and t
 ## 7. Tell the user how it works
 
 - After proposing a change, `/specbaton-reviewer:plan` runs on its own. Claude reviews the plan, sends the agent only verifiable observations (up to 3 rounds) and saves `plan.md`.
-- When the draft pull request opens, `/specbaton-reviewer:code` runs on its own. Next to the reviewer agent, a Claude subagent reviews as the team's reviewer, with only what the team sees, and can run the libraries. The user decides each finding of both in the triage (fix, dismiss or postpone); Claude fixes only what's marked and fills in the responses.
-- After the fixes, `/specbaton-reviewer:code <change> validate`. The review closes with `pass`, or moves to `needs-decision` when round 3 still has open findings or the agent insists twice on something refuted.
-- When the team comments on the pull request, `/specbaton-reviewer:code <change> learn` turns what both passes missed into lessons (`references/lessons.md`) and, when a pattern repeats, into improvements to the review skill, with the user's approval. `SOURCES.md`'s detection rate says whether the review improves.
-- Switching reviewer (for example from Cursor to Antigravity) only changes `reviewer.cli` and the models in `.claude/specbaton.json`. The prompts and the skill stay the same.
+- When the draft pull request opens, `/specbaton-reviewer:code` runs on its own: the integration and compliance roles on their CLIs, and the Claude subagent by integration, with only what the team sees. On a big pull request, it first shows the run plan (groups, runs per role, filtered files) and waits for the user's OK, then adds the file role per group and the subagent per group with production code. The user decides each finding in the triage (fix, dismiss or postpone); Claude fixes only what's marked and fills in the responses.
+- After the fixes, `/specbaton-reviewer:code <change> validate`: the compliance role (or integration, when compliance is off) validates every finding in its same conversation. The review closes with `pass`, or moves to `needs-decision` when round 3 still has open findings or the validator insists twice on something refuted.
+- When the team comments on the pull request, `/specbaton-reviewer:code <change> learn` turns what every role missed into lessons (`references/lessons.md`) and, when a pattern repeats, into improvements to the review skill, with the user's approval. `SOURCES.md`'s detection rate says whether the review improves.
+- Switching a role's reviewer (for example from Cursor to Antigravity) only changes that role's `cli` and `model` in `.claude/specbaton.json`. The prompts and the skill stay the same.
+- After a plugin update, running `/specbaton-reviewer:setup` again asks only about what's new.
 - Live logs go to `~/.specbaton-runs/<root name>/`, outside the workspace, and can be deleted at any time.
