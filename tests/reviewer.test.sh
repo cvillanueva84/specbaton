@@ -259,6 +259,15 @@ grep -q 'python3 -B' "$R/prompts/reviewer-pass.md" && grep -q 'nothing inside th
 grep -q 'TICKET_PATH\|RFC_PATH' "$R/prompts/reviewer-pass.md" && no "reviewer pass still reads the ticket" || ok "reviewer pass: no ticket or RFC"
 grep -q '^### Spec coverage' "$R/prompts/review-compliance.md" 2>/dev/null && ok "compliance keeps spec coverage" || no "compliance: spec coverage"
 grep -q 'F, I, C, TF' "$R/prompts/review-followup.md" && ok "followup: every origin" || no "followup: origins"
+# The code skill orchestrates the roles.
+CS="$R/skills/code/SKILL.md"
+grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/review_groups.py" *)' && grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/run_reviews.py" *)' \
+  && ok "code skill: the new scripts are in allowed-tools" || no "code skill: allowed-tools"
+bad=""; for want in '--role' 'change_dir_abs' 'review_groups.py' 'run_reviews.py' 'production' 'TF' 'TI' 'the worst' 'validator' 'roles_set'; do
+  grep -qF -- "$want" "$CS" || bad="$bad [$want]"
+done; [ -z "$bad" ] && ok "code skill: roles, groups, runner, verdict and validator" || no "code skill: no mention of$bad"
+grep -A12 'run plan' "$CS" | grep -q '⏸ CONFIRM' && ok "code skill: big pull requests confirm the run plan" || no "code skill: run plan confirmation"
+grep -q 'cli=off' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
 got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"
