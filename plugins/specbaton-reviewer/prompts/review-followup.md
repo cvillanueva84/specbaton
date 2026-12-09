@@ -2,7 +2,7 @@
 
 Still **read-only**: don't edit, create or delete any file, and don't fix the code.
 
-I handled your review of change `{{CHANGE}}`. {{SCOPE}} This is my answer to each finding. The ones marked `T` come from another review pass you didn't see: validate them too, against the diff.
+I handled the review of change `{{CHANGE}}`. {{SCOPE}} This is my answer to each finding, yours and the other reviewers'. Each one starts with its origin: F, I, C, TF and TI (the file, integration and compliance reviewers, and the reviewer pass by file and by integration), or A and T in a review from before 0.3.0. You validate them all, whatever their origin, against the diff: you're the only reviewer this round.
 
 {{RESPONSES}}
 
@@ -24,17 +24,21 @@ The change's updated diff (cumulative, against the same base) is at the end. Sec
    - **postponed:** the user decided to handle it later. Just record it.
 2. Look for **new findings introduced by the fixes**, only in what changed since the previous round. Don't reopen what you already reviewed and didn't change.
 3. Finish all the research (reads and searches) before you start writing the answer. Once you start, write it whole, without using more tools.
-4. Return the **whole updated review**, with the same required structure as the original review. Your answer replaces the previous review:
-   - the updated verdict;
-   - in each finding, a **Status:** line (resolved, not resolved, dismissal accepted, insist, postponed or new);
-   - at the end, the section:
+4. Return the **whole updated text of your own section**, with the same required structure as your first answer. It replaces your section of the review; the other reviewers' sections stay as they are. In it:
+   - the updated verdict, which now covers every open finding, whatever its origin;
+   - in each of your findings, a **Status:** line (resolved, not resolved, dismissal accepted, insist, postponed or new);
+   - new findings introduced by the fixes, with `Status: new`;
+   - at the end, these two sections:
 
 ```
-## Round history
+### Other reviewers' findings
+| Origin | Finding | Status | Evidence (file:line) |
+
+### Round history
 | Round | Open findings | Resolved | New | Verdict |
 ```
 
-No frontmatter, and no text outside the review.
+No frontmatter, and no text outside your section.
 
 ## Diff
 

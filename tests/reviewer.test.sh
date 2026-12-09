@@ -235,13 +235,30 @@ out="$(cfgv "$CK" --check 2>&1)"; grep -q '^missing	skill' <<<"$out" && grep -q 
 NR="$T/norev"; mkdir -p "$NR/.claude"; printf '{"version": 1}\n' > "$NR/.claude/specbaton.json"
 grep -q '^missing	reviewer' <<<"$(cfgv "$NR" --check 2>&1)" && ok "check: no reviewer section" || no "check: no reviewer section"
 missing=""
-for pair in "review.md:code" "review-followup.md:code" "reviewer-pass.md:code" "plan.md:plan" "plan-followup.md:plan"; do
+for pair in "review-file.md:code" "review-integration.md:code" "review-compliance.md:code" "review-followup.md:code" "reviewer-pass.md:code" "plan.md:plan" "plan-followup.md:plan"; do
   prompt="${pair%%:*}"; skill="${pair##*:}"
   for ph in $(grep -o '{{[A-Z_]*}}' "$R/prompts/$prompt" | sort -u); do
     grep -qF -- "$ph" "$R/skills/$skill/SKILL.md" || missing="$missing $prompt:$ph"
   done
 done
 [ -z "$missing" ] && { echo "ok   every prompt placeholder is filled by its skill"; pass=$((pass + 1)); } || { echo "FAIL placeholders no skill fills:$missing"; fail=$((fail + 1)); }
+# Prompts: exact placeholders and the rules each role depends on.
+for pair in "review-file.md:{{DIFF}} {{FILES}} {{GROUP}} {{LANGUAGE}} {{REVIEW_SKILL}} {{ROOT}}" \
+  "review-integration.md:{{CHANGE}} {{DIFF}} {{LANGUAGE}} {{PASSES}} {{PR_TEXT}} {{REVIEW_SKILL}} {{ROOT}} {{SCOPE}}" \
+  "review-compliance.md:{{CHANGE}} {{DIFF}} {{DOCUMENTS}} {{LANGUAGE}} {{MEMORY_CONTEXT}} {{MEM_DIR}} {{PR_TEXT}} {{REVIEW_SKILL}} {{ROOT}} {{SCOPE}}" \
+  "reviewer-pass.md:{{BASE}} {{BRANCH}} {{DIFF_PATH}} {{LANGUAGE}} {{PASS_SCOPE}} {{PR_TEXT_PATH}} {{PR}} {{REPO}} {{ROOT}} {{SCRATCH}} {{SKILL_DIR}} {{TICKET}}"; do
+  f="${pair%%:*}"; want="${pair#*:}"; got="$(grep -o '{{[A-Z_]*}}' "$R/prompts/$f" 2>/dev/null | LC_ALL=C sort -u | tr '\n' ' ')"
+  [ "$got" = "$want " ] && ok "prompt $f: placeholders" || no "prompt $f: placeholders" "$got"
+done
+[ ! -f "$R/prompts/review.md" ] && ok "review.md became review-compliance.md" || no "prompts/review.md still exists"
+bad=""; for f in review-file.md review-integration.md review-compliance.md reviewer-pass.md; do grep -q '^- \*\*Checked:\*\*' "$R/prompts/$f" 2>/dev/null || bad="$bad $f"; done
+[ -z "$bad" ] && ok "prompts: the shared finding format" || no "prompts without the shared finding format:$bad"
+bad=""; for f in review-file.md review-integration.md reviewer-pass.md; do grep -q "Don't read \`openspec/\`" "$R/prompts/$f" 2>/dev/null || bad="$bad $f"; done
+[ -z "$bad" ] && ok "prompts: file and integration don't read the author's reasoning" || no "prompts that don't forbid the author's reasoning:$bad"
+grep -q 'python3 -B' "$R/prompts/reviewer-pass.md" && grep -q 'nothing inside the workspace' "$R/prompts/reviewer-pass.md" && ok "reviewer pass: no caches in the workspace" || no "reviewer pass: caches"
+grep -q 'TICKET_PATH\|RFC_PATH' "$R/prompts/reviewer-pass.md" && no "reviewer pass still reads the ticket" || ok "reviewer pass: no ticket or RFC"
+grep -q '^### Spec coverage' "$R/prompts/review-compliance.md" 2>/dev/null && ok "compliance keeps spec coverage" || no "compliance: spec coverage"
+grep -q 'F, I, C, TF' "$R/prompts/review-followup.md" && ok "followup: every origin" || no "followup: origins"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
 got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"
