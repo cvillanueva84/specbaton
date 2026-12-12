@@ -99,6 +99,26 @@ printf '%s\n' "$@" > "$ARGS_DIR/args-custom"
 echo 'some progress line'
 echo '{"thread":"t-9","answer":{"text":"# Custom review\nall good"}}'
 EOF
+# Codex's exec --json: the start and error events as the real CLI printed them (2026-12), the items as Codex documents them.
+cat > "$B/fakecodex" <<'EOF'
+#!/usr/bin/env bash
+echo '{"type":"thread.started","thread_id":"01a2677d-b92d-7e20-a1c1-a580a87dcc2e"}'
+echo '{"type":"turn.started"}'
+if [ "${FAKE:-ok}" = limit ]; then
+  echo '{"type":"error","message":"You’ve hit your usage limit. To continue using Codex, start a free trial of Plus today (https://chatgpt.com/explore/plus), or try again at Jan 7th, 2027 9:40 PM."}'
+  echo '{"type":"turn.failed","error":{"message":"You’ve hit your usage limit. To continue using Codex, start a free trial of Plus today (https://chatgpt.com/explore/plus), or try again at Jan 7th, 2027 9:40 PM."}}'
+  exit 1
+fi
+cat <<'J'
+{"type":"item.completed","item":{"id":"item_0","type":"reasoning","text":"**Reading the root**"}}
+{"type":"item.started","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc ls","aggregated_output":"","exit_code":null,"status":"in_progress"}}
+{"type":"item.completed","item":{"id":"item_1","type":"command_execution","command":"/bin/zsh -lc ls","aggregated_output":"NOW.md\n","exit_code":0,"status":"completed"}}
+{"type":"item.completed","item":{"id":"item_2","type":"agent_message","text":"Checking the files first."}}
+{"type":"item.completed","item":{"id":"item_3","type":"agent_message","text":"# Review\nall good"}}
+{"type":"item.completed","item":{"id":"item_4","type":"reasoning","text":"a late thought"}}
+{"type":"turn.completed","usage":{"input_tokens":10,"cached_input_tokens":0,"output_tokens":5}}
+J
+EOF
 chmod +x "$B"/*
 export PATH="$B:$PATH" ARGS_DIR="$T" SPECBATON_RUNS_DIR="$T/runs" CLAUDE_PROJECT_DIR="$W"
 P="$T/prompt.md"; printf 'Plan the change.\n' > "$P"
@@ -110,6 +130,13 @@ FAKE=ok SPECBATON_RESUME=c-0 run gem-high; rc=$?; check "agy: answer" 0 "$rc" "d
 grep -q '^--conversation$' "$T/args-agy" && grep -q '^c-0$' "$T/args-agy" && grep -q 'deny' "$T/args-agy" && grep -q '^--disable-slash-commands$' "$T/args-agy" \
   && { echo "ok   agy: resume, deny rules and flags"; pass=$((pass + 1)); } || { echo "FAIL agy: arguments"; cat "$T/args-agy"; fail=$((fail + 1)); }
 grep -q '"conversation_id": "c-1"' "$OUT.meta.json" && { echo "ok   agy: meta"; pass=$((pass + 1)); } || { echo "FAIL agy: meta"; fail=$((fail + 1)); }
+python3 -c 'import json,sys; w=json.load(open(sys.argv[1])).get("wall_seconds"); sys.exit(0 if isinstance(w,(int,float)) and w < 3 else 1)' "$OUT.meta.json" \
+  && grep -qF '`wall_seconds` in its `.meta.json`' "$HERE/plugins/specbaton-reviewer/skills/setup/SKILL.md" \
+  && ok "meta: the run's own wall-clock time (agy reports the whole conversation's)" || no "meta: wall_seconds" "$(cat "$OUT.meta.json")"
+FD="$T/fixdate"; mkdir -p "$FD" "$T/l1" "$T/l2"; printf '#!/bin/sh\necho 20260101-000000\n' > "$FD/date"; chmod +x "$FD/date"
+for d in l1 l2; do FAKE=ok PATH="$FD:$PATH" bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$T/$d/r1.md" >/dev/null 2>&1; done
+[ "$(ls "$T/runs" | grep -c '^20260101-000000-.*r1\.md\.log$')" -eq 2 ] && ok "live log: two runs with the same output name in the same second keep their own logs" \
+  || no "live log: names collide" "$(ls "$T/runs" | grep 20260101)"
 FAKE=denied run; rc=$?; check "agy: denied and empty -> 5" 5 "$rc" "RunCommand"
 FAKE=write-repo run; rc=$?; check "agy: write in a repo -> 4" 4 "$rc" "api"; reset
 FAKE=write-ignored run; rc=$?; check "agy: write in an ignored folder -> 4" 4 "$rc" "graphify-out/hidden.md"; reset
@@ -136,6 +163,23 @@ SPECBATON_CLI=claude FAKE=badmodel run no-such; rc=$?; check "claude: unknown mo
 SPECBATON_CLI=custom run mx; rc=$?; check "custom: JSON answer" 0 "$rc" "all good" "$OUT"
 grep -q '"conversation_id": "t-9"' "$OUT.meta.json" && grep -q '^-m$' "$T/args-custom" && grep -q '^Plan the change.$' "$T/args-custom" \
   && { echo "ok   custom: id, model args and prompt"; pass=$((pass + 1)); } || { echo "FAIL custom: meta or arguments"; cat "$T/args-custom" "$OUT.meta.json"; fail=$((fail + 1)); }
+# custom with JSON Lines (Codex's exec --json): a line per event in the live log, the answer from the last matching event.
+cp .claude/specbaton.json "$T/settings.bak"
+python3 - "$W/.claude/specbaton.json" <<'PY'
+import json, sys
+p = sys.argv[1]; c = json.load(open(p))
+c["reviewer"]["custom"] = {"command": ["fakecodex", "exec", "--json", "{prompt}"], "model_args": ["-m", "{model}"], "output": "jsonl",
+                           "text_field": "item.text", "text_when": {"type": "item.completed", "item.type": "agent_message"}, "id_field": "thread_id"}
+json.dump(c, open(p, "w"))
+PY
+SPECBATON_CLI=custom run; rc=$?; check "custom jsonl: runs" 0 "$rc"
+[ "$(cat "$OUT" 2>/dev/null)" = "$(printf '# Review\nall good')" ] && ok "custom jsonl: the answer is the last event that matches text_when" || no "custom jsonl: answer" "$(cat "$OUT" 2>/dev/null)"
+grep -q '"conversation_id": "01a2677d-b92d-7e20-a1c1-a580a87dcc2e"' "$OUT.meta.json" && grep -q '"output_tokens": 5' "$OUT.meta.json" \
+  && ok "custom jsonl: the thread's id and the usage in the meta" || no "custom jsonl: meta" "$(cat "$OUT.meta.json")"
+LOGF="$(sed -n 's/^Live progress: tail -f "\(.*\)"$/\1/p' "$T/stdout")"
+grep -q 'command_execution · /bin/zsh -lc ls' "$LOGF" && ! grep -q '^{"type"' "$LOGF" && ok "custom jsonl: one readable line per event in the live log" || no "custom jsonl: live log" "$(cat "$LOGF")"
+FAKE=limit SPECBATON_CLI=custom run; rc=$?; check "custom jsonl: usage limit -> 5" 5 "$rc" "usage limit"
+cp "$T/settings.bak" .claude/specbaton.json
 
 # The wrapper with roles.
 W2="$T/ws2"; mkdir -p "$W2/.claude" && git -C "$W2" init -q
@@ -172,6 +216,17 @@ bash "$SCRIPTS/change_diff.sh" main api > "$T/diff" 2>"$T/err"
 if grep -q 'sk_live_\|supersecret\|ghp_' "$T/diff"; then echo "FAIL change_diff: a secret survived"; grep 'sk_live_\|supersecret\|ghp_' "$T/diff"; fail=$((fail + 1))
 elif grep -q 'process.env.API_TOKEN' "$T/diff" && grep -q '<redacted>' "$T/diff"; then echo "ok   change_diff: secrets masked, code kept"; pass=$((pass + 1))
 else echo "FAIL change_diff: unexpected output"; head -20 "$T/diff"; fail=$((fail + 1)); fi
+# change_diff.sh --exclude: paths relative to the root, out of the commits, the edits and the new files alike.
+mkdir -p api/openspec/changes/c api/src && echo spec > api/openspec/changes/c/design.md && echo code > api/src/x.js && echo now > api/NOW.md \
+  && git -C api add . && git -C api -c user.email=t@t -c user.name=t commit -qm docs
+echo edit >> api/src/x.js; echo edit >> api/openspec/changes/c/design.md; echo r > api/openspec/changes/c/review.md; echo r > api/openspec/changes/c/review-ABC-1.md
+bash "$SCRIPTS/change_diff.sh" --exclude 'api/openspec/changes/c/review*.md' main api > "$T/diff-full" 2>"$T/err"
+bash "$SCRIPTS/change_diff.sh" --exclude 'api/openspec/changes/c/review*.md' --exclude api/openspec/ --exclude "$W/api/NOW.md" --exclude other/x main api > "$T/diff-team" 2>"$T/err"
+files() { grep '^diff --git a/' "$1" | sed 's|^diff --git a/||; s| b/.*||' | LC_ALL=C sort -u | tr '\n' ' '; }
+[ "$(files "$T/diff-full")" = "NOW.md openspec/changes/c/design.md s.env src/x.js " ] && ok "change_diff: --exclude leaves the reviews out" || no "change_diff: full diff" "$(files "$T/diff-full")"
+[ "$(files "$T/diff-team")" = "s.env src/x.js " ] && ok "change_diff: --exclude leaves the author's reasoning out of the team's diff" || no "change_diff: team diff" "$(files "$T/diff-team")"
+bash "$SCRIPTS/change_diff.sh" --exclude >/dev/null 2>&1; [ $? -eq 2 ] && ok "change_diff: --exclude without a path -> 2" || no "change_diff: --exclude usage"
+git -C api checkout -q -- . && rm -f api/openspec/changes/c/review*.md
 
 # The workspace is untouched by the wrapper itself.
 [ -z "$(git status --porcelain)" ] && { echo "ok   the root has no stray files"; pass=$((pass + 1)); } || { echo "FAIL stray files:"; git status --porcelain; fail=$((fail + 1)); }
@@ -290,6 +345,29 @@ done; [ -z "$bad" ] && ok "setup skill: roles, check, marker and new settings" |
 grep -q "vendor's own CLI" "$SS" && grep -q 'GPT through Codex' "$SS" && ok "setup: each model family through its vendor's CLI" || no "setup: model family to CLI"
 grep -q 'unless the user asked to change something' "$SS" && ok "setup: an up-to-date setup can still change a role" || no "setup: changing a role"
 grep -B2 -A8 'already has a `reviewer` section' "$SS" | grep -q 'ask.*missing\|missing.*ask' && ok "setup: an existing setup asks only about ask and missing" || no "setup: upgrade path"
+# Found by the check by hand (2026-12).
+sed -n '/^## 6\./,/^## 7\./p' "$SS" | grep -q 'run_in_background' && sed -n '/^## 6\./,/^## 7\./p' "$SS" | grep -qF 'not the `timeout` command' \
+  && ok "setup: the real test's limit is the Bash tool's, not the timeout command (macOS has none)" || no "setup: real test limit"
+grep -F 'skill_scope' "$SS" | grep -qF 'Run every pass' && grep -F 'skill_scope' "$SS" | grep -qF 'In `file` scope, also check' \
+  && ok "setup: the Scope migration also scopes the passes line and the Baseline" || no "setup: scope lines in the migration"
+sed -n '/^## 7\./,$p' "$SS" | grep -i 'switching a role' | grep -qF '/specbaton-reviewer:setup' && ok "setup: switching a role goes through the setup" || no "setup: switching a role"
+sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -qF 'origin `Claude`' && sed -n '/^## C\./,/^## `review.md`/p' "$CS" | grep -qF '`Claude`' \
+  && grep -q 'Claude (what only my triage found)' "$R/prompts/review-followup.md" \
+  && ok "code skill: what only the triage found has origin Claude, and learning counts it as missed" || no "code skill: Claude origin"
+sed -n '/^## Between rounds/,/^## B\./p' "$CS" | grep -q 'state of the commit' && sed -n '/^## Between rounds/,/^## B\./p' "$CS" | grep -q '⏸ CONFIRM' \
+  && ok "code skill: Responses never carry the commit's state, and the fixes' commit is confirmed" || no "code skill: Responses and commit"
+sed -n '/^5\. \*\*Closing/,/^6\./p' "$CS" | grep -q "User's decision" && sed -n '/^5\. \*\*Closing/,/^6\./p' "$CS" | grep -q 'no more validation' \
+  && ok "code skill: after needs-decision, the decisions are recorded and the review can close" || no "code skill: after needs-decision"
+sed -n '/^8\. \*\*Summary/,$p' "$PS" | grep -qF '`custom`' && sed -n '/^8\. \*\*Summary/,$p' "$PS" | grep -q "isn't read-only" \
+  && ok "plan skill: how to open a custom CLI's conversation" || no "plan skill: custom conversation"
+grep -qF -- '--exclude "<DIR>/review*.md"' "$CS" && grep -qF '`{{DIFF}}` (the full diff)' "$CS" && grep -qF '`{{DIFF}}` (the team'"'"'s diff)' "$CS" \
+  && sed -n '/^## B\./,/^## C\./p' "$CS" | grep -q "the team's diff when it's integration" \
+  && ok "code skill: compliance gets the full diff, the other roles the team's diff without the author's reasoning" || no "code skill: two diffs"
+grep -qF '"codex", "exec", "--json"' "$SS" && grep -qF '"output": "jsonl"' "$SS" && grep -qF '"item.type": "agent_message"' "$SS" \
+  && ok "setup: the Codex example streams its events to the live log (jsonl)" || no "setup: Codex jsonl example"
+grep -qF 'write `review.md` in it too' "$CS" && ok "code skill: the whole review.md is in the user's language, like the roles' outputs" || no "code skill: review.md language"
+bad=""; for f in review-file.md review-integration.md reviewer-pass.md; do grep -q 'git ls-files' "$R/prompts/$f" || bad="$bad $f"; done
+[ -z "$bad" ] && ok "prompts: the author's reasoning stays out of searches and listings too" || no "prompts: searches and listings:$bad"
 S="$R/templates/review-skill/SKILL.md"
 if [ "$(wc -c <"$S")" -lt 12288 ] && ! grep -q 'lessons' "$S"; then echo "ok   review skill template: under 12 KB, no reference to the lessons"; pass=$((pass + 1)); else echo "FAIL review skill template size or reference"; fail=$((fail + 1)); fi
 got="$(grep -E '^\| [0-9]+ \|' "$S" | awk -F'|' '{gsub(/ /,"",$2); gsub(/ /,"",$4); print $2":"$4}' | tr '\n' ' ')"

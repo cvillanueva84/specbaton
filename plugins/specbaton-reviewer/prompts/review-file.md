@@ -11,7 +11,7 @@ Review a small group of files from a pull request, closely. You work **read-only
 1. The group's diff.
 2. The code around it in the repos, and the installed dependencies, for the libraries' real behavior (the version comes from the lockfile). Open those files by path, because search tools may skip dependency folders.
 
-Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs or any `review*.md`: they're the author's reasoning, and a reviewer who shares it shares its blind spots.
+Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs or any `review*.md`: they're the author's reasoning, and a reviewer who shares it shares its blind spots. Leave them out of your searches and listings too (`grep`, `rg`, `find`, `git ls-files`): their names and matching lines carry the same reasoning.
 
 ## Method
 

@@ -167,7 +167,8 @@ RUNS_DIR="${SPECBATON_RUNS_DIR:-$(cfg runs_dir)}"
 RUNS_DIR="${RUNS_DIR:-$HOME/.specbaton-runs/$(basename "$ROOT")}"
 mkdir -p "$RUNS_DIR"
 NAME="$(basename "$OUT_FILE")"; NAME="${NAME//[^A-Za-z0-9._-]/_}"
-LOG="$RUNS_DIR/$(date +%Y%m%d-%H%M%S)-$NAME.log"
+# The PID keeps apart two runs with the same output name that start in the same second.
+LOG="$RUNS_DIR/$(date +%Y%m%d-%H%M%S)-$$-$NAME.log"
 echo "Live progress: tail -f \"$LOG\""
 
 # 4. Snapshot of the root, each nested repo and an external memory layer (status + diff). The root's snapshot uses
@@ -203,7 +204,7 @@ snapshot >"$BEFORE"
 touch "$STAMP"
 
 # 5. Run the agent and process its output.
-export SPECBATON_CUSTOM_OUTPUT="$(cfg custom_output)" SPECBATON_CUSTOM_TEXT="$(cfg custom_text_field)" SPECBATON_CUSTOM_ID="$(cfg custom_id_field)"
+export SPECBATON_CUSTOM_OUTPUT="$(cfg custom_output)" SPECBATON_CUSTOM_TEXT="$(cfg custom_text_field)" SPECBATON_CUSTOM_ID="$(cfg custom_id_field)" SPECBATON_CUSTOM_TEXT_WHEN="$(cfg custom_text_when)"
 "${cmd[@]}" </dev/null 2>"$ERR" \
   | python3 "$SCRIPT_DIR/reviewer_stream.py" "$CLI" "$OUT_FILE" "$LOG" "$OUT_FILE.meta.json"
 RCS=("${PIPESTATUS[@]}")

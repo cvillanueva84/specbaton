@@ -27,7 +27,8 @@ Besides the keys, it prints reviewer_set (false when there's no "reviewer" secti
 large_pr_files and large_pr_kb (from the "large_pr" map), roles_set, <role>_cli and
 <role>_model for each role, change_dir_abs (the folder of a change's plan.md and reviews: change_dir, else OpenSpec's
 change folder, else <memory_dir>/changes/{change} without OpenSpec) and plan_path_abs (plan_path, else
-<change_dir_abs>/plan.md). {change} stays in both, for the caller to replace.
+<change_dir_abs>/plan.md). {change} stays in both, for the caller to replace. From the "custom" map it prints
+custom_output (text, json or jsonl), custom_text_field, custom_text_when (JSON), custom_id_field and custom_resume.
 
 --check prints one line per item, "<state><TAB><item><TAB><detail>", then "summary<TAB><m> missing, <a> to ask", like
 the memory plugin's check.py. States: ok (in place), ask (new since the setup ran: offer it, absent means the default)
@@ -174,6 +175,7 @@ def flat_values(root, cfg):
     values["custom_output"] = spec.get("output", "text")
     values["custom_text_field"] = spec.get("text_field", "")
     values["custom_id_field"] = spec.get("id_field", "")
+    values["custom_text_when"] = json.dumps(spec.get("text_when") or {}, separators=(",", ":"))
     values["custom_resume"] = "true" if spec.get("resume_args") else "false"
     values["root"] = root
     mem = str(cfg.get("memory_dir", "."))

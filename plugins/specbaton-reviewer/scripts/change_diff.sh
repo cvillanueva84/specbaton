@@ -2,7 +2,11 @@
 # Builds a change's diff, grouped by repo, for the reviewer agent's review.
 #
 # Usage:
-#   change_diff.sh <base> <repo>[@<ref>] [<repo>[@<ref>]...]
+#   change_diff.sh [--exclude <path>]... <base> <repo>[@<ref>] [<repo>[@<ref>]...]
+#   path: a file, a folder or a glob (review*.md) to leave out of the diff, relative to the workspace root or absolute
+#         under it. Each repo applies the paths inside it, to its commits, its uncommitted changes and its new files
+#         alike. The review keeps the author's reasoning (openspec/, the memory layer, plan.md) and the reviews out of
+#         what the reviewers who mustn't read them get.
 #   base: the branch or ref to compare against, for example origin/main
 #   repo: the repo's folder, relative to the workspace root (in a monorepo or a single repo: .)
 #   ref:  the pull request's branch, for example origin/feat/ABC-123-name
@@ -49,8 +53,15 @@ mask_secrets() {
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 ROOT="${WORKSPACE_ROOT:-$(python3 "$SCRIPT_DIR/reviewer_config.py" --key root 2>/dev/null)}"
 ROOT="$(cd "${ROOT:-$PWD}" && pwd)"
+USAGE="usage: $0 [--exclude <path>]... <base> <repo>[@<ref>] [<repo>[@<ref>]...]"
+EXCLUDES=()
+while [ "${1:-}" = "--exclude" ]; do
+  [ -n "${2:-}" ] || { echo "$USAGE" >&2; exit 2; }
+  p="$2"; p="${p#"$ROOT"/}"; p="${p#./}"
+  EXCLUDES+=("$p"); shift 2
+done
 BASE="${1:-}"
-[ -n "$BASE" ] && [ $# -ge 2 ] || { echo "usage: $0 <base> <repo>[@<ref>] [<repo>[@<ref>]...]" >&2; exit 2; }
+[ -n "$BASE" ] && [ $# -ge 2 ] || { echo "$USAGE" >&2; exit 2; }
 shift
 cd "$ROOT" || exit 2
 
@@ -70,16 +81,23 @@ for arg in "$@"; do
     head="HEAD"
     label="$(git -C "$r" branch --show-current)"
   fi
+  # The pathspec: the whole repo, minus the excluded paths that are inside it (relative to the repo).
+  spec=(-- .)
+  for p in ${EXCLUDES[@]+"${EXCLUDES[@]}"}; do
+    if [ "$r" = "." ]; then spec+=(":(exclude)$p")
+    else case "$p" in "$r"/*) spec+=(":(exclude)${p#"$r"/}") ;; esac
+    fi
+  done
   echo "### Repo: $r · branch: ${label:-detached} · base: $BASE"
   echo
   echo "#### Commits since $BASE"
   git -C "$r" log --oneline "$BASE..$head" 2>/dev/null || echo "(couldn't resolve $BASE in $r)"
   echo
   echo '```diff'
-  git -C "$r" diff "$BASE...$head" 2>/dev/null
+  git -C "$r" diff "$BASE...$head" "${spec[@]}" 2>/dev/null
   if [ -z "$ref" ]; then
-    git -C "$r" diff HEAD 2>/dev/null
-    git -C "$r" ls-files --others --exclude-standard | while read -r f; do
+    git -C "$r" diff HEAD "${spec[@]}" 2>/dev/null
+    git -C "$r" ls-files --others --exclude-standard "${spec[@]}" | while read -r f; do
       git -C "$r" diff --no-index /dev/null "$f" 2>/dev/null
     done
   fi

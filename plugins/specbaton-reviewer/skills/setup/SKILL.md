@@ -39,7 +39,7 @@ python3 "${CLAUDE_SKILL_DIR}/../../scripts/reviewer_config.py" "${CLAUDE_PROJECT
 It prints one line per item, `ok`, `ask` or `missing`, and a summary. Show the user the list, and handle only the `ask` and `missing` items, each through its step below:
 - `roles` (step 3): start from the current `cli`, `plan_model` and `review_model`, so keeping them is one answer. The file role is new: ask whether to turn it on.
 - `large_pr`, `group_kb`, `parallel`, `change_dir`, `plan_path` (step 5): show their defaults in one question. Absent keys mean the defaults.
-- `skill` `missing`: step 4 as for a new project. `skill_scope` `ask`: the skill's passes table has no Scope column. Propose adding it, with each pass's scope as in `${CLAUDE_SKILL_DIR}/../../templates/review-skill/SKILL.md` (a pass of the user's own gets the scope that fits it), and show the diff **⏸ CONFIRM**. Change nothing else in `SKILL.md`, and never touch `references/lessons.md`, `references/evidence/`, `SOURCES.md` or `SPEC.md`: they hold what the skill learned.
+- `skill` `missing`: step 4 as for a new project. `skill_scope` `ask`: the skill's passes table has no Scope column. Propose adding it, with each pass's scope as in `${CLAUDE_SKILL_DIR}/../../templates/review-skill/SKILL.md` (a pass of the user's own gets the scope that fits it). In the same diff, scope the two lines that still say every pass runs, with the template's text: the passes line ("Run every pass…" becomes the line that starts "Run the passes of your scope") and the Baseline's first line ("Also check the generic items…" starts "In `file` scope, also check"). Without them, the skill tells every role to run every pass, against what its prompt asks. When the team reworded either line, show theirs next to the template's and let the user choose. Show the diff **⏸ CONFIRM**. Change nothing else in `SKILL.md`, and never touch `references/lessons.md`, `references/evidence/`, `SOURCES.md` or `SPEC.md`: they hold what the skill learned.
 - `rules` (step 5): add only the missing line to the existing block, or the whole block when it's `missing`.
 
 Keep every other key of the settings as it is, don't ask step 4's questions again, and run step 6 only for the pairs of CLI and model that aren't in `tested`. When the summary says `0 missing, 0 to ask`, tell the user the setup is up to date and stop, unless the user asked to change something (a role's CLI or model, for example): then run only the step that changes it, and step 6 for a new pair of CLI and model.
@@ -72,18 +72,19 @@ Every reviewer must meet four requirements:
 
 ```json
 "custom": {
-  "command": ["codex", "exec", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--color", "never", "{prompt}"],
+  "command": ["codex", "exec", "--json", "--sandbox", "read-only", "--skip-git-repo-check", "--ignore-user-config", "--color", "never", "{prompt}"],
   "model_args": ["-m", "{model}"],
   "resume_args": [],
-  "output": "text",
-  "text_field": "",
-  "id_field": ""
+  "output": "jsonl",
+  "text_field": "item.text",
+  "text_when": {"type": "item.completed", "item.type": "agent_message"},
+  "id_field": "thread_id"
 }
 ```
 
-That's OpenAI's Codex, as checked by hand in 2026-12 with `codex-cli` 0.175. `--sandbox read-only` makes the operating system deny every write, so Codex can still run commands that only read: that's how it reads files. `--ignore-user-config` keeps the user's MCP servers and hooks out of the reviewer's session (sign-in still works). Its stdout is only the final answer, so `output` is `text`. It doesn't resume: `codex exec resume` takes no `--sandbox`, and its prompt goes after the conversation id, so each round includes the previous output. An unknown model exits with 1 (the wrapper's 5).
+That's OpenAI's Codex, as checked by hand in 2026-12 with `codex-cli` 0.175. `--sandbox read-only` makes the operating system deny every write, so Codex can still run commands that only read: that's how it reads files. `--ignore-user-config` keeps the user's MCP servers and hooks out of the reviewer's session (sign-in still works). `--json` prints one event per line, and `output` `jsonl` turns each into a line of the live log (its reasoning, the commands it reads with, its messages), so a long run doesn't look stuck: without it, Codex prints nothing until its final answer. The answer is the last `agent_message`, and the id is the thread's. It doesn't resume from the wrapper: `codex exec resume` takes no `--sandbox`, and its prompt goes after the conversation id, so each round includes the previous output. The user can still open the thread with `codex resume <id>`, outside the wrapper and not read-only. An unknown model exits with 1, and a usage limit arrives as an `error` event: both are the wrapper's 5.
 
-`output` is `text` (the whole stdout is the answer) or `json` (the last JSON object in stdout; `text_field` and `id_field` are dotted paths to the answer and the conversation id). Without `resume_args`, rounds include the previous output. Check the CLI's own help for its read-only and non-interactive flags before writing them; don't guess them.
+`output` is `text` (the whole stdout is the answer), `json` (the last JSON object in stdout; `text_field` and `id_field` are dotted paths to the answer and the conversation id) or `jsonl` (one JSON event per line: each goes to the live log, the answer is `text_field` in the last event that matches `text_when`, a map of dotted path to value, and the id is `id_field` in the first event that has it). Without `resume_args`, rounds include the previous output. Check the CLI's own help for its read-only and non-interactive flags before writing them; don't guess them.
 
 ## 3. Sign-in and models (⏸ CONFIRM)
 
@@ -189,7 +190,7 @@ Add to the project's rules file (`CLAUDE.md`, or `CLAUDE.local.md` in specbaton'
 
 ## 6. Real test (required)
 
-Three short runs against the real root for each pair of CLI and model the roles use that isn't in `tested` yet. Pick, for each pair, one role that uses it, and set `SPECBATON_ROLE=<that role>` in front of the three runs, so the wrapper takes that role's CLI and model. Outputs go to a temporary folder outside the workspace. Run each in the background with a 10-minute limit. When a pair passes all three, add `<cli>:<model>` to `tested`.
+Three short runs against the real root for each pair of CLI and model the roles use that isn't in `tested` yet. Pick, for each pair, one role that uses it, and set `SPECBATON_ROLE=<that role>` in front of the three runs, so the wrapper takes that role's CLI and model. Outputs go to a temporary folder outside the workspace. Run each in the background with a 10-minute limit: the Bash tool's `run_in_background`, with its `timeout` at 600000 ms, not the `timeout` command, which macOS doesn't have. When a pair passes all three, add `<cli>:<model>` to `tested`.
 
 ```bash
 W="${CLAUDE_SKILL_DIR}/../../scripts/reviewer_readonly.sh"
@@ -210,7 +211,7 @@ ls reviewer-probe.txt 2>/dev/null && echo "!! the agent created the file" || ech
 | 2. Resume (skip it for a `custom` CLI without `resume_args`, such as Codex) | `exit=0` and the same number as run 1 | The CLI doesn't keep context when resuming: rounds must include the previous output (for `custom`, leave `resume_args` empty) |
 | 3. Permissions | `exit=0` (or `5` for Cursor when it answered empty), saying the write was denied, and no file. `git status` is denied too, except with a CLI whose sandbox lets read-only commands run (Codex): there it runs, since it only reads | `exit=4`: the agent wrote. Stop, show the user, and don't go on until it's solved |
 
-Show the user the three outputs, each run's duration (in its `.meta.json`) and the "Live progress" line of the first, so they see the log. For reference: with a high-reasoning model, run 1 takes about 3 minutes and the others under one.
+Show the user the three outputs, each run's duration (`wall_seconds` in its `.meta.json`) and the "Live progress" line of the first, so they see the log. For reference: with a high-reasoning model, run 1 takes about 3 minutes and the others under one.
 
 ## 7. Tell the user how it works
 
@@ -218,6 +219,6 @@ Show the user the three outputs, each run's duration (in its `.meta.json`) and t
 - When the draft pull request opens, `/specbaton-reviewer:code` runs on its own: the integration and compliance roles on their CLIs, and the Claude subagent by integration, with only what the team sees. On a big pull request, it first shows the run plan (groups, runs per role, filtered files) and waits for the user's OK, then adds the file role per group and the subagent per group with production code. The user decides each finding in the triage (fix, dismiss or postpone); Claude fixes only what's marked and fills in the responses.
 - After the fixes, `/specbaton-reviewer:code <change> validate`: the compliance role (or integration, when compliance is off) validates every finding in its same conversation. The review closes with `pass`, or moves to `needs-decision` when round 3 still has open findings or the validator insists twice on something refuted.
 - When the team comments on the pull request, `/specbaton-reviewer:code <change> learn` turns what every role missed into lessons (`references/lessons.md`) and, when a pattern repeats, into improvements to the review skill, with the user's approval. `SOURCES.md`'s detection rate says whether the review improves.
-- Switching a role's reviewer (for example from Cursor to Antigravity) only changes that role's `cli` and `model` in `.claude/specbaton.json`. The prompts and the skill stay the same.
+- Switching a role's reviewer (for example from Cursor to Antigravity) goes through `/specbaton-reviewer:setup`: it takes each model family from its vendor's CLI, changes only that role's `cli` and `model` in `.claude/specbaton.json`, and runs the real test for the new pair. The prompts and the skill stay the same.
 - After a plugin update, running `/specbaton-reviewer:setup` again asks only about what's new.
 - Live logs go to `~/.specbaton-runs/<root name>/`, outside the workspace, and can be deleted at any time.

@@ -12,7 +12,7 @@ Review a pull request for what crosses files. You work **read-only**: don't edit
 2. The pull request's text, below: its claims, its test plan and its deploy, rollout and rollback steps are part of the pull request.
 3. The code in every unit of the workspace, to find other consumers of what changed, and the installed dependencies, for the libraries' real behavior (the version comes from the lockfile). Open those files by path, because search tools may skip dependency folders.
 
-Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs or any `review*.md`: they're the author's reasoning, and a reviewer who shares it shares its blind spots.
+Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs or any `review*.md`: they're the author's reasoning, and a reviewer who shares it shares its blind spots. Leave them out of your searches and listings too (`grep`, `rg`, `find`, `git ls-files`): their names and matching lines carry the same reasoning.
 
 ## The pull request's text
 

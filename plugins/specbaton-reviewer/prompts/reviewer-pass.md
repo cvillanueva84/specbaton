@@ -16,7 +16,7 @@ Other reviewers cover what's outside your scope, and one checks the change again
 2. The pull request's text: `{{PR_TEXT_PATH}}` (`none` in a file scope). Its claims, its test plan and its deploy, rollout and rollback steps are part of the pull request.
 3. The repos' code and their installed dependencies, for context and for the libraries' real behavior (the version comes from the lockfile).
 
-Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs, the pull request drafts kept outside the repos or any `review*.md`: they are the author's reasoning, and the team doesn't see them.
+Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' status files), `plan.md`, the ADRs, the pull request drafts kept outside the repos or any `review*.md`: they are the author's reasoning, and the team doesn't see them. Leave them out of your searches and listings too (`grep`, `rg`, `find`, `git ls-files`): their names and matching lines carry the same reasoning.
 
 ## Method
 

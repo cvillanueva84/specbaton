@@ -2,7 +2,7 @@
 
 Still **read-only**: don't edit, create or delete any file, and don't fix the code.
 
-I handled the review of change `{{CHANGE}}`. {{SCOPE}} This is my answer to each finding, yours and the other reviewers'. Each one starts with its origin: F, I, C, TF and TI (the file, integration and compliance reviewers, and the reviewer pass by file and by integration), or A and T in a review from before 0.3.0. You validate them all, whatever their origin, against the diff: you're the only reviewer this round.
+I handled the review of change `{{CHANGE}}`. {{SCOPE}} This is my answer to each finding, yours and the other reviewers'. Each one starts with its origin: F, I, C, TF and TI (the file, integration and compliance reviewers, and the reviewer pass by file and by integration), Claude (what only my triage found), or A and T in a review from before 0.3.0. You validate them all, whatever their origin, against the diff: you're the only reviewer this round.
 
 {{RESPONSES}}
 
