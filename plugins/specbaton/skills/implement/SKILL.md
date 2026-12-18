@@ -40,7 +40,7 @@ Never switch branches. When STATUS maps the change's tasks to several tickets an
 ## 4. Each unit, in order
 
 1. **Snapshot.** For each repo in `{{REPOS}}`: `bash "${CLAUDE_SKILL_DIR}/../../scripts/snapshot.sh" <root>/<repo>`. Take one of `root` and of MEM too, when each is a git repo not already in that list (layer W's root, layer B's memory repo): the implementer may not touch the change's files or the memory. Keep each line: the tree before the unit, HEAD and the branch. If a snapshot fails (exit 1 or 2), stop and show the user its message: without it, the unit's diff can't be checked.
-2. **Launch.** Fill the prompt in "The implementer's prompt" below, the text inside its fence. `{{UNIT}}` is the unit's tasks, each task's `text` exactly as `tasks.py` printed it. Launch a `general-purpose` subagent with the Agent tool, with that filled text as its whole prompt, `model` set to the model (left out for `inherit`), and `effort` set only when the settings or the arguments set one. Give it none of your own context or conclusions. Tell the user which unit is running, in one line. Wait for its notification before doing anything else in the change's repos, and never assume its result.
+2. **Launch.** Fill the prompt in "The implementer's prompt" below, the text inside its fence. `{{UNIT}}` is the unit's tasks, each task's `text` exactly as `tasks.py` printed it. Launch a `general-purpose` subagent with the Agent tool, with that filled text as its whole prompt, `model` set to the model (left out for `inherit`), and `effort` set to `implement_effort` (left out when it's empty, or when the Agent tool has no such parameter). Give it none of your own context or conclusions. Tell the user which unit is running, in one line. Wait for its notification before doing anything else in the change's repos, and never assume its result.
 3. **Report.** The subagent answers `done`, `blocked: spec` or `blocked: environment`, with the files it changed, the verification it ran and its doubts.
 4. **Check.** Take a new snapshot of each repo. Your check is limited to:
    - **the unit's diff:** `git -C <repo> diff --stat <tree before> <tree now>`, then the diff itself, in each repo. Read nothing else of the code unless the diff points you to it;
@@ -60,6 +60,7 @@ Never switch branches. When STATUS maps the change's tasks to several tickets an
 1. Run the local gate when `gates.md` exists: its commands, from each touched unit's folder.
 2. Sum up for the user: the units done, the rounds each took, what you fixed yourself, the ADRs proposed and the gate's result.
 3. Offer the next step the project's rules allow: a commit (with the user's approval, unless the rules say otherwise for that repo), and the pull request text when the ticket cycle rules are on. The implementer never commits; you commit only as those rules say.
+4. Offer in one line to go on in a clean session: what comes next (the pull request, its review) doesn't need this context, and every later turn would read it again. If the user says yes, run `/specbaton:handoff` with the exact next step as STATUS's `Next:`, and tell them to run `/clear` and what to type then.
 
 The reviewer's findings, later, are fixed in this session, not by the implementer.
 

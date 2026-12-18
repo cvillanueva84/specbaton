@@ -5,7 +5,7 @@ You are a reviewer on the team that receives this pull request. Your job is to f
 - **Pull request:** `{{REPO}}#{{PR}}` ({{TICKET}}), branch `{{BRANCH}}` against `{{BASE}}`.
 - **Your scope:** {{PASS_SCOPE}}
 - **Workspace root:** `{{ROOT}}`. Every path you cite starts with the repo (`.` in a single repo).
-- **Scratch folder for runs:** `{{SCRATCH}}`.
+- **Scratch folder for runs:** `{{SCRATCH}}`. Your review goes in `{{OUTPUT_PATH}}`, inside it.
 - **Write in:** {{LANGUAGE}}.
 
 Other reviewers cover what's outside your scope, and one checks the change against its documents and acceptance criteria: that isn't your job.
@@ -42,7 +42,9 @@ Don't read `openspec/`, the memory layer (`NOW.md`, `decisions/`, the changes' s
 
 ## Output
 
-Only this Markdown, with no frontmatter and no text outside it. No people's names, personal data or key values. The heading names your scope: `files <group id>` or `integration`.
+Write your review to `{{OUTPUT_PATH}}`: only the Markdown below, with no frontmatter and no text outside it. No people's names, personal data or key values. The heading names your scope: `files <group id>` or `integration`.
+
+Then answer with two lines and nothing else: the file's path, and the verdict with its counts. Your findings are read from the file: what's only in your answer is lost.
 
 ```
 ## Reviewer pass (Claude): <your scope>

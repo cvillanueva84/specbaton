@@ -108,7 +108,7 @@ Choose, with the user, the CLI and the model of each role, or `off`:
 - Use the exact identifier `--model` accepts. An unknown name exits with an error (code 5) and lists the available ones.
 - `integration` and `compliance` can't both be off unless the reviewer pass is on.
 
-Ask also for `pass_model`, the model of the **reviewer pass**: in round 1 of `/specbaton-reviewer:code`, Claude subagents with a clean context review the pull request by integration and, on a big pull request, by file (only the groups with production code), with only what the team sees (the diff, the pull request's text and the code). They can run the libraries. `sonnet` (the default), `opus`, `haiku`, `fable`, or `off` to turn them off.
+Ask also for `pass_model`, the model of the **reviewer pass**: in round 1 of `/specbaton-reviewer:code`, Claude subagents with a clean context review the pull request by integration and, on a big pull request, by file (only the groups with production code), with only what the team sees (the diff, the pull request's text and the code). They can run the libraries. `sonnet` (the default), `opus`, `haiku`, `fable`, or `off` to turn them off. Their reasoning effort is `pass_effort`: `medium` by default, whatever the session's own (`low` to `max`, or empty for the model's). Change it only if the user asks.
 
 Big pull requests: the file roles run only when, after filtering out lockfiles, generated files, snapshots, renames, docs and config, a pull request has more than 10 files or 80 KB of diff (`large_pr`). Its files are grouped up to 30 KB per group (`group_kb`), and at most 4 runs go at once (`parallel`). Offer these defaults; change them only if the user asks.
 
@@ -153,6 +153,7 @@ Merge a `reviewer` section into `.claude/specbaton.json`, keeping every other ke
     "compliance":  {"cli": "<…>", "model": "<model>"}
   },
   "pass_model": "sonnet",
+  "pass_effort": "medium",
   "large_pr": {"files": 10, "kb": 80},
   "group_kb": 30,
   "parallel": 4,

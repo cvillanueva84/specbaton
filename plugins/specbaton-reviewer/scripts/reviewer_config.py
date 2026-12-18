@@ -23,6 +23,9 @@ uses cli and plan_model, integration and compliance use cli and review_model, an
 "bins" (a map by CLI), else from the top-level bin when the role's cli is the top-level cli; its effort falls back to
 the top-level effort.
 
+pass_effort is the reasoning effort of the reviewer pass's subagents ("medium" by default, "" for the model's own):
+they'd otherwise take the session's effort when they run on the session's model.
+
 Besides the keys, it prints reviewer_set (false when there's no "reviewer" section: the reviewer isn't set up),
 large_pr_files and large_pr_kb (from the "large_pr" map), roles_set, <role>_cli and
 <role>_model for each role, change_dir_abs (the folder of a change's plan.md and reviews: change_dir, else OpenSpec's
@@ -50,6 +53,7 @@ DEFAULTS = {
     "plan_model": "",
     "review_model": "",
     "pass_model": "sonnet",
+    "pass_effort": "medium",
     "base": "origin/main",
     "skill": "",
     "exclude": ".obsidian",
@@ -165,8 +169,8 @@ def flat_values(root, cfg):
     for k, v in rev.items():
         if k in ("exclude", "tested") and isinstance(v, list):
             values[k] = " ".join(str(x) for x in v)
-        elif not isinstance(v, (dict, list)):
-            values[k] = v
+        elif v is not None and not isinstance(v, (dict, list)):
+            values[k] = v  # null means the default
     large = rev.get("large_pr") or {}
     for k in ("files", "kb"):
         if large.get(k) not in (None, ""):

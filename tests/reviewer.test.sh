@@ -235,6 +235,9 @@ git -C api checkout -q -- . && rm -f api/openspec/changes/c/review*.md
 R="$HERE/plugins/specbaton-reviewer"
 v="$(python3 "$SCRIPTS/reviewer_config.py" "$W" --key pass_model)"
 [ "$v" = "sonnet" ] && { echo "ok   pass_model defaults to sonnet"; pass=$((pass + 1)); } || { echo "FAIL pass_model default: $v"; fail=$((fail + 1)); }
+mkdir -p "$T/pe/.claude"; v="$(python3 "$SCRIPTS/reviewer_config.py" "$W" --key pass_effort)"
+for e in null '""' '"high"'; do printf '{"reviewer": {"pass_effort": %s}}\n' "$e" > "$T/pe/.claude/specbaton.json"; v="$v/$(python3 "$SCRIPTS/reviewer_config.py" "$T/pe" --key pass_effort)"; done
+[ "$v" = "medium/medium//high" ] && ok "pass_effort: medium by default, empty for the model's own" || no "pass_effort" "$v"
 v="$(python3 "$SCRIPTS/reviewer_config.py" "$W" --key implement_enabled)"
 [ "$v" = "false" ] && { echo "ok   implement_enabled false by default"; pass=$((pass + 1)); } || { echo "FAIL implement_enabled default: $v"; fail=$((fail + 1)); }
 mkdir -p "$T/impl-rev/.claude"; printf '{"version": 1, "implement": {"enabled": true}}\n' > "$T/impl-rev/.claude/specbaton.json"
@@ -302,7 +305,7 @@ done
 for pair in "review-file.md:{{DIFF}} {{FILES}} {{GROUP}} {{LANGUAGE}} {{REVIEW_SKILL}} {{ROOT}}" \
   "review-integration.md:{{CHANGE}} {{DIFF}} {{LANGUAGE}} {{PASSES}} {{PR_TEXT}} {{REVIEW_SKILL}} {{ROOT}} {{SCOPE}}" \
   "review-compliance.md:{{CHANGE}} {{DIFF}} {{DOCUMENTS}} {{LANGUAGE}} {{MEMORY_CONTEXT}} {{MEM_DIR}} {{PR_TEXT}} {{REVIEW_SKILL}} {{ROOT}} {{SCOPE}}" \
-  "reviewer-pass.md:{{BASE}} {{BRANCH}} {{DIFF_PATH}} {{LANGUAGE}} {{PASS_SCOPE}} {{PR_TEXT_PATH}} {{PR}} {{REPO}} {{ROOT}} {{SCRATCH}} {{SKILL_DIR}} {{TICKET}}"; do
+  "reviewer-pass.md:{{BASE}} {{BRANCH}} {{DIFF_PATH}} {{LANGUAGE}} {{OUTPUT_PATH}} {{PASS_SCOPE}} {{PR_TEXT_PATH}} {{PR}} {{REPO}} {{ROOT}} {{SCRATCH}} {{SKILL_DIR}} {{TICKET}}"; do
   f="${pair%%:*}"; want="${pair#*:}"; got="$(grep -o '{{[A-Z_]*}}' "$R/prompts/$f" 2>/dev/null | LC_ALL=C sort -u | tr '\n' ' ')"
   [ "$got" = "$want " ] && ok "prompt $f: placeholders" || no "prompt $f: placeholders" "$got"
 done
@@ -324,11 +327,11 @@ grep -q 'F, I, C, TF' "$R/prompts/review-followup.md" && ok "followup: every ori
 CS="$R/skills/code/SKILL.md"
 grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/review_groups.py" *)' && grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/run_reviews.py" *)' \
   && ok "code skill: the new scripts are in allowed-tools" || no "code skill: allowed-tools"
-bad=""; for want in '--role' 'change_dir_abs' 'review_groups.py' 'run_reviews.py' 'production' 'TF' 'TI' 'the worst' 'validator' 'roles_set'; do
+bad=""; for want in '<role>_cli' 'change_dir_abs' 'review_groups.py' 'run_reviews.py' 'production' 'TF' 'TI' 'the worst' 'validator' 'roles_set'; do
   grep -qF -- "$want" "$CS" || bad="$bad [$want]"
 done; [ -z "$bad" ] && ok "code skill: roles, groups, runner, verdict and validator" || no "code skill: no mention of$bad"
 grep -A12 'run plan' "$CS" | grep -q '⏸ CONFIRM' && ok "code skill: big pull requests confirm the run plan" || no "code skill: run plan confirmation"
-grep -q 'cli=off' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
+grep -q '`integration_cli` and `compliance_cli` are both `off`' "$CS" && grep -q "isn't set up" "$CS" && ok "code skill: every role off means not set up" || no "code skill: all roles off"
 grep -q 'reviewer_set' "$CS" && grep -q 'No role runs' "$CS" && ok "code skill: no reviewer section, or no role to run, stops" || no "code skill: not-set-up checks"
 grep -qF 'When `F` doesn'"'"'t run' "$CS" && grep -qF 'When `TF` doesn'"'"'t run' "$CS" && ok "code skill: file passes move to integration and TI independently" || no "code skill: decoupled file passes"
 grep '{{DOCUMENTS}}' "$CS" | grep -q 'outside the root' && ok "code skill: documents outside the root go inline" || no "code skill: documents outside the root"
@@ -365,6 +368,21 @@ grep -qF -- '--exclude "<DIR>/review*.md"' "$CS" && grep -qF '`{{DIFF}}` (the fu
   && ok "code skill: compliance gets the full diff, the other roles the team's diff without the author's reasoning" || no "code skill: two diffs"
 grep -qF '"codex", "exec", "--json"' "$SS" && grep -qF '"output": "jsonl"' "$SS" && grep -qF '"item.type": "agent_message"' "$SS" \
   && ok "setup: the Codex example streams its events to the live log (jsonl)" || no "setup: Codex jsonl example"
+# The session reads the review in parts (0.4.0): its context is what a review costs.
+[ "$(wc -c <"$CS")" -le 27096 ] && ok "code skill: no bigger than 0.3.0's, since every turn reads it again" || no "code skill: $(wc -c <"$CS") bytes, over 27096"
+grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/review_md.py" *)' && ok "code skill: review_md.py is in allowed-tools" || no "code skill: review_md.py in allowed-tools"
+sed -n '/^8\. \*\*`review.md`/,/^9\./p' "$CS" | grep -q 'assemble' && sed -n '/^8\. \*\*`review.md`/,/^9\./p' "$CS" | grep -q 'unparsed' \
+  && sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -q 'show <' && sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -qF '`check <review.md>`' \
+  && ok "code skill: assemble, index, one finding per cause, and check" || no "code skill: reading the review in parts"
+B="$(sed -n '/^## B\./,/^## C\./p' "$CS")"
+grep -qF 'review_md.py` `triage`' <<<"$B" && grep -qF 'review_md.py` `replace <review.md>' <<<"$B" && ok "code skill: validation reads the triage and replaces one section" || no "code skill: validation in parts"
+BP="$(sed -n '/^## Between phases/,/^## /p' "$CS")"
+grep -q '/specbaton:handoff' <<<"$BP" && grep -q '/clear' <<<"$BP" && grep -q "don't offer it again" <<<"$BP" && [ "$(grep -c '"Between phases"' "$CS")" -ge 3 ] \
+  && ok "code skill: each phase's end offers a clean session" || no "code skill: between phases"
+sed -n '/^7\. \*\*Launch/,/^8\./p' "$CS" | grep -qF 'effort: "<pass_effort>"' && ok "code skill: the subagents' effort is explicit" || no "code skill: pass_effort"
+grep -qF '"pass_effort": "medium"' "$SS" && ok "setup: writes pass_effort" || no "setup: pass_effort"
+sed -n '/^## Output/,$p' "$R/prompts/reviewer-pass.md" | grep -q 'OUTPUT_PATH' && sed -n '/^## Output/,$p' "$R/prompts/reviewer-pass.md" | grep -q 'two lines' \
+  && ok "reviewer pass: writes its review to a file and answers in two lines" || no "reviewer pass: output file"
 grep -qF 'write `review.md` in it too' "$CS" && ok "code skill: the whole review.md is in the user's language, like the roles' outputs" || no "code skill: review.md language"
 bad=""; for f in review-file.md review-integration.md reviewer-pass.md; do grep -q 'git ls-files' "$R/prompts/$f" || bad="$bad $f"; done
 [ -z "$bad" ] && ok "prompts: the author's reasoning stays out of searches and listings too" || no "prompts: searches and listings:$bad"
@@ -398,6 +416,69 @@ python3 "$SCRIPTS/review_groups.py" /nonexistent "$T/g4" >/dev/null 2>&1; [ $? -
 q "[f['file'] for f in m['filtered']]" | grep -q 'logic.py\|order.ts' && no "groups: a real change was filtered as whitespace" "$(q "m['filtered']")" || ok "groups: re-indented Python and swapped lines aren't whitespace"
 [ "$(q "[g['files'] for g in m['groups'] if 'svc/pay.service.ts' in g['files']][0]")" = "['svc/__tests__/pay.service.spec.ts', 'svc/pay.service.ts']" ] \
   && ok "groups: a dotted source pairs with its spec" || no "groups: dotted source" "$(q "m['groups']")"
+
+# review_md.py: review.md is built once from the roles' outputs, then read in parts.
+X="$HERE/tests/fixtures/review-md"; M="$T/rmd"; mkdir -p "$M"; cp "$X"/* "$M/"; RV="$M/change/review.md"
+rmd() { python3 "$SCRIPTS/review_md.py" "$@" >"$T/mout" 2>"$T/err"; }
+line() { grep -nF -- "$1" "${2:-$RV}" | head -1 | cut -d: -f1; }
+printf '{"conversation_id": "conv-9"}\n' > "$M/C.md.meta.json"
+rmd assemble "$RV" --front "$M/front.yml" --title "# Review: ABC-1 — receipts" --section "TI=$M/TI.md" --section "F:g01=$M/F-g01.md" \
+  --section "I=$M/I.md" --section "C=$M/C.md" --skip "TF:g01=off in the settings"; rc=$?
+[ $rc -eq 0 ] && [ "$(line '# Review: ABC-1')" -lt "$(line '## Compliance review')" ] && [ "$(line '## Compliance review')" -lt "$(line '## Integration review')" ] \
+  && [ "$(line '## Integration review')" -lt "$(line '## File review: g01')" ] && [ "$(line '## File review: g01')" -lt "$(line '## Reviewer pass (Claude): integration')" ] \
+  && [ "$(line '## Reviewer pass (Claude): integration')" -lt "$(line '## Reviewer pass (Claude): files g01')" ] && grep -q 'off in the settings' "$RV" \
+  && ok "review_md: assemble puts the roles in order, a skipped one included" || no "review_md: assemble (exit $rc)" "$(cat "$T/err" "$T/mout")"
+grep -qx 'verdict: fail' "$RV" && grep -qx 'reviewer_chat: conv-9' "$RV" && ok "review_md: the worst verdict and the validator's conversation" || no "review_md: frontmatter" "$(head -16 "$RV" 2>&1)"
+grep -q 'Here is my review' "$RV" && [ "$(grep -c '^## Integration review' "$RV")" -le 2 ] && ok "review_md: text before a role's heading is kept" || no "review_md: preamble"
+rmd index "$RV"; rc=$?; bad=""
+for want in '5 findings: 2 High, 1 Medium, 1 Low, 1 Hardening' '^I  *pass ' '^TF:g01  *did not run' '^ws/api/src/pay.ts$' '^  38  *High  *F:g01#1 .*unverified, trigger unconfirmed.*charges twice' \
+  '^  40  *Medium  *C#1 .*read ' '^  41  *High  *TI#1 .*run ' '^  3  *Low  *C#2 ' 'Hardening  *F:g01#2 '; do grep -q -- "$want" "$T/mout" || bad="$bad [$want]"; done
+[ $rc -eq 0 ] && [ -z "$bad" ] && ! grep -q 'inside a code block' "$T/mout" && ok "review_md: the index has every finding, by file and line" || no "review_md: index (exit $rc):$bad" "$(cat "$T/err" "$T/mout")"
+[ "$(wc -c < "$T/mout")" -lt "$(($(wc -c < "$RV") / 2))" ] && ok "review_md: the index is under half of the review" || no "review_md: index size" "$(wc -c "$T/mout" "$RV")"
+[ "$(grep -c '^[^ ]*pay\.ts$' "$T/mout")" -eq 1 ] && ok "review_md: one file under the several paths the roles write" || no "review_md: path variants" "$(cat "$T/mout")"
+printf '## Integration review\n\n**Verdict:** fail\n\n#### Low: A\n- **Where:** `web/src/x.ts:1`\n\n#### Low: B\n- **Where:** `api/src/x.ts:2`\n\n#### Low: C\n- **Where:** `x.ts:3`\n' > "$M/amb.md"
+rmd assemble "$M/amb-review.md" --front "$M/front.yml" --title "# x" --section "I=$M/amb.md"
+[ "$(grep -c '^[^ ]*x\.ts$' "$T/mout")" -eq 3 ] && ok "review_md: a name that fits two files stays apart" || no "review_md: ambiguous path" "$(cat "$T/mout")"
+rmd show "$RV" F:g01#1 C#2; rc=$?
+[ $rc -eq 0 ] && grep -q 'an idempotency key' "$T/mout" && grep -q 'inside a code block' "$T/mout" && grep -q 'unclear name' "$T/mout" && ! grep -q "What's good\|A guard the type" "$T/mout" \
+  && ok "review_md: show prints whole findings, and only those" || no "review_md: show (exit $rc)" "$(cat "$T/mout")"
+rmd show "$RV" TI; grep -q '^### Dismissed candidates' "$T/mout" && ok "review_md: show prints a whole section" || no "review_md: show section" "$(cat "$T/mout")"
+rmd show "$RV" C#9 C#1; [ $? -eq 2 ] && grep -q 'C#9' "$T/err" && grep -q 'nothing proves the fee' "$T/mout" && ok "review_md: an unknown id -> 2, the others still print" || no "review_md: show unknown id"
+rmd check "$RV"; [ $? -eq 2 ] && ok "review_md: check without a triage -> 2" || no "review_md: check without a triage"
+cp "$RV" "$M/no-triage.md"
+printf '\n## Triage (Claude)\n\n| Origin | Finding | Claude'"'"'s opinion | User'"'"'s decision | Response |\n| --- | --- | --- | --- | --- |\n| F+TI | Charges twice [F:g01#1, TI#1] | agree | | |\n| C | No test [C#1] | agree | | |\n| Claude | A race | agree | | |\n' >> "$RV"
+rmd check "$RV"; rc=$?
+[ $rc -eq 1 ] && grep -q 'F:g01#2' "$T/mout" && grep -q 'C#2' "$T/mout" && ! grep -q 'TI#1\|C#1' "$T/mout" && ok "review_md: check lists the findings with no triage row" || no "review_md: check (exit $rc)" "$(cat "$T/mout")"
+printf '| F+C | Small ones [F:g01#2, C#2] | agree | | |\n' >> "$RV"; rmd check "$RV"; [ $? -eq 0 ] && ok "review_md: check passes when every finding has its row" || no "review_md: check complete" "$(cat "$T/mout")"
+printf '| C | A typo [C#7] | agree | | |\n' > "$M/typo"; cat "$RV" "$M/typo" > "$M/typo.md"; rmd check "$M/typo.md"; [ $? -eq 1 ] && grep -q 'C#7' "$T/mout" && ok "review_md: check catches an id that doesn't exist" || no "review_md: check unknown id" "$(cat "$T/mout")"
+rmd triage "$RV"; [ $? -eq 0 ] && grep -q '^validator: compliance' "$T/mout" && grep -q 'Small ones' "$T/mout" && ! grep -q '^## Compliance\|idempotency' "$T/mout" \
+  && ok "review_md: triage prints the frontmatter and the triage only" || no "review_md: triage" "$(cat "$T/mout")"
+rmd assemble "$RV" --front "$M/front.yml" --title "# x" --section "C=$M/C.md"; [ $? -eq 2 ] && grep -q 'Small ones' "$RV" && ok "review_md: assemble never overwrites a triage without --force" || no "review_md: assemble overwrote a triage"
+cp "$RV" "$M/before.md"; rmd replace "$RV" C "$M/C-round2.md" --set round=2 --set "heads=api@def5678"; rc=$?; bad=""
+grep -qx 'round: 2' "$RV" && grep -qx 'heads: api@def5678' "$RV" && grep -qx 'verdict: pass_with_risks' "$RV" && grep -qx 'reviewer_chat: conv-9' "$RV" || bad="frontmatter"
+[ "$(sed -n '/^## File review: g01/,$p' "$RV")" = "$(sed -n '/^## File review: g01/,$p' "$M/before.md")" ] || bad="$bad other-sections"
+grep -q 'The new test sleeps' "$RV" && [ "$(grep -c '^## Compliance review' "$RV")" -eq 1 ] && ! grep -q 'nothing proves the fee' "$RV" || bad="$bad section"
+[ $rc -eq 0 ] && [ -z "$bad" ] && ok "review_md: replace swaps one section and sets the frontmatter" || no "review_md: replace (exit $rc): $bad" "$(cat "$T/err"; head -16 "$RV")"
+rmd index "$RV" --open; rc=$?; bad=""
+for want in 'C#3 .*sleeps two seconds' "C#4 .*rounding" 'F+TI .*not resolved.*Charges twice' 'TI .*insist.*Something else'; do grep -q -- "$want" "$T/mout" || bad="$bad [$want]"; done
+[ $rc -eq 0 ] && [ -z "$bad" ] && ! grep -q 'C#1\|C#2\|F:g01#\|A guard\|A race' "$T/mout" && ok "review_md: --open keeps what isn't closed, an unknown status included" || no "review_md: --open (exit $rc):$bad" "$(cat "$T/mout")"
+sed '/^### Other reviewers/,$d' "$M/C-round2.md" > "$M/no-table.md"; cp "$M/before.md" "$M/nt.md"; rmd replace "$M/nt.md" C "$M/no-table.md" --set round=2
+[ $? -eq 3 ] && grep -q "unparsed.*C" "$T/mout" && ok "review_md: a validation without the other reviewers' table is flagged" || no "review_md: validation without the table" "$(cat "$T/mout")"
+printf '## File review: g01\n\n**Files:** pass/x.ts · **Verdict:** fail\n\n### High-level summary\nText.\n\n### Findings\n\n#### **High** — Uno\n- **Where:** `pass/x.ts:4`\n' > "$M/tr.md"
+rmd assemble "$M/tr-review.md" --front "$M/front.yml" --title "# x" --section "F:g01=$M/tr.md"; rc=$?
+[ $rc -eq 0 ] && grep -q '^F:g01  *fail  *1 finding: 1 High' "$T/mout" && ok "review_md: a path isn't a verdict, nor a subtitle a finding" || no "review_md: false matches (exit $rc)" "$(cat "$T/mout")"
+printf '\n## Triage (Claude)\n\n| F | Needs C#8 and I#5 [F:g01#1] | agree | | |\n' >> "$M/tr-review.md"; rmd check "$M/tr-review.md"; [ $? -eq 0 ] && ok "review_md: check reads ids only in brackets (C#8 is a language)" || no "review_md: ids out of brackets" "$(cat "$T/mout")"
+# Nothing is hidden: what it can't read is said, with exit 3.
+printf '## Reviewer pass (Claude): integration\n\n**Verdict:** fail\n\n### Findings\n\n1. High, the retry pays twice.\n' > "$M/odd1.md"
+printf '## Integration review\n\n**Verdict:** fail\n\n### Findings\n\n#### High: One\n- **Where:** `a.ts:1`\n\n#### Crítico: Dos\n- **Where:** `b.ts:2`\n' > "$M/odd2.md"
+printf '## File review: g01\n\n### Findings\n\n#### Low: Uno\n- **Where:** `a.ts:9`\n\n```\nan unclosed block\n\n#### High: After it\n- **Where:** `a.ts:10`\n' > "$M/odd3.md"
+rmd assemble "$M/odd.md" --front "$M/front.yml" --title "# x" --section "TI=$M/odd1.md" --section "I=$M/odd2.md" --section "F:g01=$M/odd3.md" --section "C=$M/C.md"; rc=$?
+[ $rc -eq 3 ] && grep -q '^unparsed.*TI' "$T/mout" && grep -q '^unparsed.*I: .*Crítico' "$T/mout" && grep -q '^unparsed.*F:g01: .*verdict' "$T/mout" && grep -q 'After it' "$T/mout" && grep -q 'C#1' "$T/mout" \
+  && ok "review_md: what it can't read comes as unparsed, with exit 3" || no "review_md: unparsed (exit $rc)" "$(cat "$T/err" "$T/mout")"
+rmd assemble "$M/e.md" --front "$M/front.yml" --title "# x" --section "C=$M/nope.md"; [ $? -eq 2 ] && [ ! -e "$M/e.md" ] && ok "review_md: a missing output -> 2, nothing written" || no "review_md: missing output"
+rmd assemble "$M/e.md" --front "$M/front.yml" --title "# x" --section "Z=$M/C.md"; [ $? -eq 2 ] && ok "review_md: an unknown tag -> 2" || no "review_md: unknown tag"
+printf -- '---\ntype: review\n---\n# Review\n\n## Findings\n\n- old\n\n## Reviewer pass (Claude)\n\n- old\n\n## Triage (Claude)\n\n| A | old | | | |\n' > "$M/old.md"
+rmd index "$M/old.md"; [ $? -eq 2 ] && grep -q '0.3.0' "$T/err" && rmd triage "$M/old.md" && grep -q '| A | old' "$T/mout" && ok "review_md: a review from before 0.3.0 says so, and its triage still prints" || no "review_md: old review" "$(cat "$T/err")"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

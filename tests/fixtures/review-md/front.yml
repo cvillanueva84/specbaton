@@ -1,0 +1,14 @@
+---
+type: review
+change: receipts
+generated_by: file codex m1 · integration agy m2 · compliance codex m1 · reviewer pass: claude sonnet
+date: 2026-12-18
+base: origin/main
+heads: api@abc1234
+groups: 2
+validator: compliance
+reviewer_chat:
+round: 1
+verdict:
+state: open
+---

@@ -11,7 +11,7 @@ the nearest folder above it that has .claude/specbaton.json.
 
 Besides the top-level keys, it prints the resolved paths (root, memory_dir_abs, rules_file_abs, status_path_abs), the
 code graphs' graphs_enabled, and the delegated implementation's "implement" section as implement_enabled (default
-false), implement_model (sonnet), implement_effort (empty: the model's own), implement_mode (group) and
+false), implement_model (sonnet), implement_effort (medium; "" for the model's own), implement_mode (group) and
 implement_max_retries (2).
 
 Exit codes: 0 found, 1 no settings file (specbaton isn't set up in this project), 2 the file isn't valid JSON.
@@ -76,7 +76,7 @@ def main(argv):
     values["graphs_exclude"] = "\n".join(str(e).strip("/") for e in graphs.get("exclude") or [])
     impl = cfg.get("implement") if isinstance(cfg.get("implement"), dict) else {}
     values["implement_enabled"] = bool(impl.get("enabled", False))
-    for name, default in (("model", "sonnet"), ("effort", ""), ("mode", "group"), ("max_retries", 2)):
+    for name, default in (("model", "sonnet"), ("effort", "medium"), ("mode", "group"), ("max_retries", 2)):
         value = impl.get(name)
         values[f"implement_{name}"] = str(default if value is None else value)  # null means the default
     for k, v in list(values.items()):

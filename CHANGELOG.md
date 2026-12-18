@@ -1,5 +1,30 @@
 # Changelog
 
+## Reviewer 0.4.0 and memory 0.6.0 · 2026-12-18
+
+The session that coordinates a review reads less, for fewer turns.
+
+- **`review_md.py`.** The session no longer opens every role's output. `assemble` builds `review.md` from them (the sections in order, the worst verdict, the validator's conversation) and prints an index: one line per finding, by file and line, with its severity, id (`C#1`, `F:g01#2`), size, how it was checked and title. The same file written with or without its first folders goes together. `show` prints whole findings, `triage` the frontmatter and the triage alone, `replace` swaps the validator's section after a validation round, and `index --open` lists what isn't closed.
+- **One finding per root cause.** The triage opens the fullest finding of each cause with a High or a Medium, and another only when it says something else. Each row ends with the ids it covers, and `check` fails when a finding has no row or an id doesn't exist.
+- **Nothing is hidden.** A heading that isn't a finding's, a missing verdict, a failing role with no findings read, or a validation without the other reviewers' table comes as `unparsed`, with exit code 3, and the session reads that section whole. A `Status` the script doesn't know counts as open. `assemble` refuses to overwrite a review that has a triage.
+- **What the session reads.** The code skill says it: logs only for a failed run, diffs by `--stat` and then by file, code by function, `gh` by field, and the settings in one call instead of four.
+- **The reviewer pass writes its review to a file** (`{{OUTPUT_PATH}}`, in its scratch folder) and answers in two lines. Its whole review used to come back into the session's context.
+- **A clean session per phase.** `/specbaton-reviewer:code` offers it in one line when the triage is decided, when the fixes are committed, when the review closes, and before another pull request in the same session. `/specbaton:implement` offers it at its end. On yes, the handoff writes the exact next step. `/specbaton:resume-work` reads only `NOW.md` and the status when that step is a review's.
+- **Explicit effort.** `reviewer.pass_effort` (new) and `implement.effort` default to `medium`. An empty value still means the model's own, so settings written before don't change.
+- The code skill stays within 0.3.0's size, since every turn reads it again (the test checks it).
+
+Why: reviews got expensive with 0.3.0's roles. In 12 real sessions of one project (December 2026), the session read 197 million tokens again from the cache, against 34 million for all its subagents, with a context of about 200,000 tokens per turn. Diffs, the roles' outputs, `gh` and code filled it; the CLIs already printed little. The costliest session (68 million) chained two reviews, their validations and an archive.
+
+Ruled out:
+- returning only pass or fail from the reviewers: the triage needs each finding's evidence;
+- `effort` in the code skill's frontmatter: Claude Code applies it only until the end of the turn, and the triage comes in a later one, when the reviewers in the background finish. Subagents without an effort of their own would take it too;
+- the triage on a cheaper subagent: it's where the session's model counts most;
+- cutting the session without asking, which interrupts small pull requests;
+- a hook that measures the context, which would depend on the transcripts' internal format;
+- shorter test output in `/specbaton:implement`: tests were 2% of what those sessions read, and chained commands would break the permissions of unattended runs.
+
+Checked on copies of nine real reviews: the index has their 781 findings, none unparsed, at about 8% of the reviews' size. The savings are simulated, not measured: reading the index and one finding per cause comes to 44% of the roles' outputs, and cutting six of those sessions at the end of each phase would have saved a third of what they read again (51% of the costliest, 14% to 22% of the others). Not checked: a real review from start to end with this version.
+
 ## Reviewer 0.3.0 and memory 0.5.2 · 2026-12-11
 
 `/specbaton-reviewer:code` splits the review into independent roles, each on the CLI and model chosen for it, and reviews big pull requests one group of files at a time.

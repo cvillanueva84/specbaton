@@ -1,6 +1,6 @@
 {
   "name": "specbaton-reviewer",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Review agents (Cursor, Antigravity, Claude with another model, or any CLI), a CLI and model per role, that write the plan and review the code, read-only and verified.",
   "author": {
     "name": "cvillanueva84"

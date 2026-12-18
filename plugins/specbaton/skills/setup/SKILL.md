@@ -72,7 +72,7 @@ Recommend one with the scan's signals: an organization remote, several authors o
 - **Delegated implementation** (optional, only with OpenSpec): `/specbaton:implement` hands a change's tasks to a subagent on a cheaper model, while this session checks each unit with evidence and keeps exploring, proposing and fixing the reviewer's findings. It saves the session's model, which is usually the costliest, for the thinking work. If the user wants it, ask:
   - the implementer's model: `sonnet` (recommended, for cost and usage limits), `opus`, `haiku`, `fable`, or `inherit` for the session's own;
   - the mode: `group` (recommended: one subagent per `## ` section of `tasks.md`), `task` (one per task) or `change` (one for all the pending tasks, for small changes);
-  - the effort: empty for the model's own default, or `low` to `max`.
+  - the effort: `medium` (recommended, whatever the session's own), any other from `low` to `max`, or empty for the model's own default.
 
   Say what an unattended run needs: accept-edits mode approves file edits only, so the project's test commands (and `git diff`) must be allowed too (`/permissions`, or the project's `.claude/settings.json`), or the session must be in auto mode. Otherwise each edit and each test run asks the user.
 
@@ -160,7 +160,7 @@ Write `.claude/specbaton.json` at the project root (merge into it when it exists
   "obsidian": <true|false>,
   "obsidian_colors": <true|false>,
   "cycle_rules": <true|false>,
-  "implement": {"enabled": <true|false>, "model": "sonnet", "effort": "", "mode": "group", "max_retries": 2},
+  "implement": {"enabled": <true|false>, "model": "sonnet", "effort": "medium", "mode": "group", "max_retries": 2},
   "graphify_cmd": "",
   "farewell_patterns": []
 }

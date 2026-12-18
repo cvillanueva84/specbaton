@@ -163,6 +163,9 @@ grep -q 'MEM' <<<"$(grep -m1 -A3 'Snapshot' <<<"$loop")" && ok "implement: the r
 grep -q 'snapshot fails' <<<"$loop" && ok "implement: a failed snapshot stops the run" || no "implement: nothing says what to do when a snapshot fails"
 grep -q '`lines`' <<<"$loop" && ok "implement: every checkbox line of a passed task is checked off" || no "implement: only each task's first line is checked off"
 grep -q 'plan_path' "$SKILL" && grep -q 'plan_path' "$HERE/plugins/specbaton/skills/handoff/SKILL.md" && ok "implement and handoff: the plan's path from the reviewer's settings" || no "implement or handoff ignore plan_path"
+sed -n '/^## 5. End/,/^## 6/p' "$SKILL" | grep -q '/clear' && ok "implement: its end offers a clean session" || no "implement: no clean session at the end"
+grep -q '"effort": "medium"' "$M/skills/setup/SKILL.md" && grep -q '`effort` set to `implement_effort`' "$SKILL" && ok "implement: the implementer's effort is explicit" || no "implement: the effort"
+grep -q 'review step' "$M/skills/resume-work/SKILL.md" && ok "resume-work: a review step resumes from NOW.md and the status alone" || no "resume-work: reads everything for a review step"
 bad=""
 for skill in "$HERE"/plugins/*/skills/*/SKILL.md; do
   plugin="${skill%/skills/*}"

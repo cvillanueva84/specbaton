@@ -1,6 +1,6 @@
 {
   "name": "specbaton",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Session memory for spec-driven work: ADRs, one change per session, resume-work and handoff, triggered by hooks.",
   "author": {
     "name": "cvillanueva84"
