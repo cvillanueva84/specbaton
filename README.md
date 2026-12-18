@@ -49,7 +49,7 @@ The chat is RAM and the repo is disk: whatever must survive is in a file by the 
 
 ## Quick start
 
-Requires Claude Code (tested with 2.1), `git`, `python3` and `bash`, on macOS or Linux. Optional: [OpenSpec](https://github.com/Fission-AI/OpenSpec) for changes (`npm install -g @fission-ai/openspec@latest`; the reviewer's plan needs it), [graphify](https://pypi.org/project/graphifyy/) for code graphs (`pipx install graphifyy`), and `gh` and `jq` for the reviewer's learning step.
+Requires Claude Code (tested with 2.1), `git`, `python3` and `bash`, on macOS or Linux. The reviewer also needs `perl`, which both usually have, and at least one of the CLIs below. Optional: [OpenSpec](https://github.com/Fission-AI/OpenSpec) for changes (`npm install -g @fission-ai/openspec@latest`; the reviewer's plan needs it), [graphify](https://pypi.org/project/graphifyy/) for code graphs (`pipx install graphifyy`), and `gh` for the reviewer to read the pull request's text, with `jq` for its learning step.
 
 From your shell:
 
@@ -130,12 +130,12 @@ With delegated implementation on, the session's model is kept for the thinking w
 
 ## What it costs
 
-Every turn of a session reads its whole context again, so a long session costs more per turn than a short one. In 12 real sessions with `/specbaton-reviewer:code`, the session read again about six times as many tokens as all its subagents together, and the costliest one had chained two reviews, their validations and an archive. To keep it down:
+Every turn of a session reads its whole context again, so a long session costs more per turn than a short one. In 12 real sessions with the reviewer's 0.3.0, the session read again about six times as many tokens as all its subagents together, and the costliest one had chained the validation of one pull request, the review of another, its validation and an archive. To keep it down:
 
 - **Say yes to the clean session** Claude offers at the end of each phase. It writes the next step to the files, and you run `/clear`.
 - **The review is read in parts.** Claude builds `review.md` with a script and reads an index, one line per finding. It opens the fullest finding of each High or Medium cause, not every reviewer's whole text, and the script checks that no finding is left without a row in the triage.
-- **The subagents' effort is set apart** from the session's: `pass_effort` for the reviewer pass and `implement.effort` for the implementer, both `medium` by default. The session's own (`/effort`) applies to the thinking work, the triage included.
-- **Keep the memory's indexes short, and out of the rules file's imports.** A file imported with `@` in `CLAUDE.md` is read whole in every turn of every session and subagent. Setups before 0.6.1 imported `NOW.md` and `decisions/README.md`: in a project with over 120 ADRs, they were 85,000 of the 156,000 tokens each session started with. Run `/specbaton:setup` again to take the imports out. Since then, `NOW.md` is read when a session resumes, and the index is searched when it's needed.
+- **The subagents' effort is set apart** from the session's: `pass_effort` for the reviewer pass and `implement.effort` for the implementer, both `medium` by default. The session's own (`/effort`) applies to the thinking work, the triage included. Setting it per subagent needs Claude Code 2.1.292 or later; before that, a subagent runs at its model's default.
+- **Keep the memory's indexes short, and out of the rules file's imports.** A file imported with `@` in `CLAUDE.md` is read whole in every turn of every session, and of most subagents. Setups before 0.6.1 imported `NOW.md` and `decisions/README.md`: in a project with over 120 ADRs, they were 85,000 of the 156,000 tokens each session started with. Run `/specbaton:setup` again to take the imports out. Since then, `NOW.md` is read when a session resumes, and the index is searched when it's needed.
 - **Look at `/context` in a new session.** It shows what else every turn carries: memory files, MCP servers, other plugins.
 
 ## Commands
@@ -144,28 +144,28 @@ Every turn of a session reads its whole context again, so a long session costs m
 | --- | --- | --- |
 | `/specbaton:setup` | Once per project, and again after an update | Detects the structure, creates the memory layer and `.claude/specbaton.json`. In a project already set up, offers only what's missing or new |
 | `/specbaton:resume-work [change]` | A hook asks for it at the start of every session; also by hand | Offers to commit what an earlier handoff left uncommitted, reads `NOW.md`, the change's status and its ADRs, checks git since the last handoff, and summarizes. When the next step is a review's, it reads only `NOW.md` and the status |
-| `/specbaton:handoff [change]` | When you say goodbye (a hook asks for it), when the context gets heavy, or before switching changes | Writes the status, creates the missing ADRs as `proposed`, updates the indexes, tasks and code graphs, and proposes the commit |
+| `/specbaton:handoff [change]` | When you say goodbye (a hook asks for it), when the context gets heavy, or before switching changes | Writes the status, creates the missing ADRs as `proposed`, updates the indexes, tasks and code graphs, proposes a shorter `NOW.md` or ADR index when one grew too long, and proposes the commit |
 | `/specbaton:implement [change] [mode] [model] [range]` | When Claude offers it, once a change's tasks are ready; also by hand | A subagent on a cheaper model implements each unit of `tasks.md`; the session checks each one (its diff, its verification and the spec) before checking it off |
 | `/specbaton-reviewer:setup` | Once per project, and again after an update | Chooses each role's CLI and model, creates the review skill, runs three real read-only tests per new CLI and model. In a project already set up, asks only about what's new |
-| `/specbaton-reviewer:plan <change>` | Right after proposing a change | The reviewer writes `plan.md`; Claude sends back only verifiable gaps, up to 3 rounds in the same conversation |
-| `/specbaton-reviewer:code <change>` | Right after opening a draft pull request | The integration and compliance reviewers and a Claude subagent review the diff in parallel, plus one review per group of files on a big pull request; Claude reads an index of the findings, opens what it needs and adds a triage where you decide each one |
-| `/specbaton-reviewer:code <change> validate` | After the fixes | The compliance reviewer validates every fix in its same conversation, until the review closes |
-| `/specbaton-reviewer:code <change> learn` | When the team comments on the pull request | Classifies what humans found that the reviewers missed, turns it into lessons, and proposes improvements to the review skill when a pattern repeats |
+| `/specbaton-reviewer:plan <change> [model]` | Right after proposing a change | The reviewer writes `plan.md`; Claude sends back only verifiable gaps, up to 3 rounds in the same conversation |
+| `/specbaton-reviewer:code <change> [ticket] [base]` | Right after opening a draft pull request | The integration and compliance reviewers and a Claude subagent review the diff in parallel, plus one review per group of files on a big pull request; Claude reads an index of the findings, opens what it needs and adds a triage where you decide each one |
+| `/specbaton-reviewer:code <change> validate [ticket]` | After the fixes | The compliance reviewer (integration when it's off) validates every fix in the conversation it had in the review, until the review closes |
+| `/specbaton-reviewer:code <change> learn [ticket]` | When the team comments on the pull request | Classifies what humans found that the reviewers missed, turns it into lessons, and proposes improvements to the review skill when a pattern repeats |
 
 ## The memory
 
 ```text
 <memory layer>/
-├── NOW.md                 active epics and changes; the session's starting point
+├── NOW.md                 only what's active, one line each; the session's starting point
 ├── decisions/
-│   ├── README.md          one line per ADR
+│   ├── README.md          one short sentence per ADR
 │   └── 0001-….md          one decision per file: proposed → accepted → superseded
 ├── templates/adr.md
 └── docs/reference/        operational reference, read on demand
 openspec/changes/<change>/
 ├── status.md              a snapshot of the present, not a diary
 ├── plan.md                from the reviewer (optional)
-└── review.md              from the reviewers (optional)
+└── review.md              from the reviewers (optional; review-<TICKET>.md with several pull requests)
 ```
 
 Where the memory layer lives depends on the project. `/specbaton:setup` detects it and asks:
@@ -212,11 +212,11 @@ A reviewer from another model family brings other blind spots. Claude reviewing 
 | `file` | Its CLI | Big pull requests, once per group of files | Its group's diff and the code around it |
 | Reviewer pass | A Claude subagent (`pass_model`, `sonnet` by default, on `pass_effort`) | By integration always; by file on big pull requests, only for groups with production code | What the team sees, and it runs the libraries in a scratch folder |
 
-Only compliance reads the change's documents. The other roles don't get them inside their diff either: even when a change commits its documents on its branch, their diff leaves out `openspec/`, the memory layer, `plan.md` and the reviews. No reviewer reads a tracker: when a change comes from a ticket, an RFC or a PRD, Claude first writes what the review needs into the documents. The CLI roles can't run code: what only a run would settle comes marked `unverified`, and the reviewer pass or the triage runs it. Findings join one triage, one row per root cause, with the roles that raised it (`F+TI`, for example) and the ids of the findings it covers (`[F:g01#2, TI#1]`). In later rounds the compliance reviewer validates every fix. What every role missed becomes a lesson in the review skill's `references/lessons.md`, which the reviewer pass applies next time.
+Only compliance reads the change's documents. The other roles don't get them inside their diff either: even when a change commits its documents on its branch, their diff leaves out `openspec/`, the memory layer, `plan.md` and the reviews. The reviewer pass is a subagent, so it also starts with your `CLAUDE.md`: that's one more reason not to import the memory files there. No reviewer reads a tracker: when a change comes from a ticket, an RFC or a PRD, Claude first writes what the review needs into the documents. The CLI roles can't run code: what only a run would settle comes marked `unverified`, and the reviewer pass or the triage runs it. Findings join one triage, one row per root cause, with the roles that raised it (`F+TI`, for example) and the ids of the findings it covers (`[F:g01#2, TI#1]`). In later rounds the compliance reviewer validates every fix, on the CLI and model that ran it in round 1. What every role missed becomes a lesson in the review skill's `references/lessons.md`, which the reviewer pass applies next time.
 
 **Big pull requests.** After filtering out lockfiles, generated files, snapshots, binaries, renames, deletions, docs and config, a pull request with more than 10 files or 80 KB of diff is big (`large_pr`). Each file goes with its tests into groups of up to 30 KB (`group_kb`) and 10 files, never across repos. Before launching, Claude shows the run plan (groups, runs per role, filtered files) and waits for your OK; at most 4 runs go at once (`parallel`). When the file role doesn't run (a small pull request, or it's off), integration also covers the files themselves, and the same goes for the reviewer pass.
 
-The plan and the reviews live in the change's folder: its OpenSpec folder, or `<memory_dir>/changes/<change>/` without OpenSpec (`change_dir`). The plan can live elsewhere (`plan_path`). `/specbaton-reviewer:plan` still needs OpenSpec.
+The plan and the reviews live in the change's folder: its OpenSpec folder, or `<memory_dir>/changes/<change>/` without OpenSpec (`change_dir`). A change with several pull requests gets one `review-<TICKET>.md` for each. The plan can live elsewhere (`plan_path`). `/specbaton-reviewer:plan` still needs OpenSpec.
 
 **Privacy.** The memory plugin sends nothing anywhere: its hooks only add text to the session, the code graphs are built locally, without a model, and the implementer is a subagent of your own Claude Code session. The reviewer is the exception: each CLI you choose receives what its role reads (the diff, the files it opens and, for compliance, the change's documents, including whatever was copied into them from tickets, RFCs or PRDs), under your own account with that tool. The wrapper masks the usual secrets in the diff (`.env`-style keys, PEM keys, known token prefixes), but check what you send. The learning step reads the pull request's comments with `gh`.
 
@@ -261,7 +261,7 @@ Everything lives in `.claude/specbaton.json`, written by the setup skills:
 }
 ```
 
-`farewell_patterns` adds goodbyes in other languages (regular expressions) to the built-in English and Spanish ones. `implement` sets delegated implementation: the implementer's `model` (`sonnet`, `opus`, `haiku`, `fable`, or `inherit` for the session's), its `effort` (`medium` by default, empty for the model's own), the `mode` (`task`, `group` or `change`) and `max_retries`, the rounds a unit goes back to the implementer before the session fixes it. A feature set to `false` (`{"enabled": false}` for `implement`) was turned down, and a later setup doesn't ask about it again. In `reviewer`, each role has its `cli` and `model` (`"cli": "off"` turns it off), `pass_model` can be `off`, `pass_effort` is the reviewer pass's effort (`medium` by default, empty for the model's own), `bins` gives a CLI's path, `custom` holds a custom CLI's command and how to read its output (`text`, `json` or `jsonl`, as the setup writes it), and `tested` lists the CLI and model pairs the setup tested. Settings from before 0.3.0 (`cli`, `plan_model`, `review_model`) still work: integration and compliance use them, and the file role stays off until the setup runs again.
+`farewell_patterns` adds goodbyes in other languages (regular expressions) to the built-in English and Spanish ones. `implement` sets delegated implementation: the implementer's `model` (`sonnet`, `opus`, `haiku`, `fable`, or `inherit` for the session's), its `effort` (`medium` by default, empty for the model's own), the `mode` (`task`, `group` or `change`) and `max_retries`, the rounds a unit goes back to the implementer before the session fixes it. A feature set to `false` (`{"enabled": false}` for `implement`) was turned down, and a later setup doesn't ask about it again. In `reviewer`, each role has its `cli` and `model` (`"cli": "off"` turns it off), `pass_model` can be `off`, `pass_effort` is the reviewer pass's effort (`medium` by default, empty for the model's own), `bins` gives a CLI's path, `custom` holds a custom CLI's command and how to read its output (`text`, `json` or `jsonl`, as the setup writes it), and `tested` lists the CLI and model pairs the setup tested. Three optional keys aren't in the example: `graphify_cmd` (your own command to refresh the code graphs) and, in `reviewer`, `runs_dir` (where live logs go, `~/.specbaton-runs/<project>` by default) and `cursor_mode` (`ask` by default). Settings from before 0.3.0 (`cli`, `plan_model`, `review_model`) still work: integration and compliance use them, and the file role stays off until the setup runs again.
 
 ## Updating and uninstalling
 
@@ -272,9 +272,9 @@ claude plugin update specbaton@specbaton
 claude plugin update specbaton-reviewer@specbaton
 ```
 
-Then start a new session (or run `/reload-plugins`) and run `/specbaton:setup` again: it keeps what's there and offers only what's new. `claude plugin marketplace update specbaton` alone only refreshes the listing.
+Then start a new session (or run `/reload-plugins`) and run `/specbaton:setup` again, and `/specbaton-reviewer:setup` if you use the reviewer: they keep what's there and offer only what's new. If an update doesn't find the new version, refresh the listing first with `claude plugin marketplace update specbaton`; alone, that command updates no plugin.
 
-To uninstall, `claude plugin uninstall specbaton@specbaton`. Your memory files, the rules and `.claude/specbaton.json` stay: they're yours. Without the plugin, the rules' references to its commands simply go unused.
+To uninstall, `claude plugin uninstall specbaton@specbaton` and `claude plugin uninstall specbaton-reviewer@specbaton`. Your memory files, the rules and `.claude/specbaton.json` stay: they're yours. Without the plugin, the rules' references to its commands simply go unused. The reviewer also leaves its logs and Cursor's read-only settings in `~/.specbaton-runs`, which you can delete.
 
 ## Troubleshooting
 
