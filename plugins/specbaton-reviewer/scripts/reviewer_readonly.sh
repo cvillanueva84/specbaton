@@ -13,7 +13,8 @@
 # Exit codes:
 #   0  ok
 #   2  wrong usage or settings
-#   3  the CLI isn't installed, isn't signed in, or doesn't trust the workspace
+#   3  the CLI isn't installed, isn't signed in, doesn't trust the workspace, or isn't the one expected (a cursor-agent
+#      that Cursor moved to Grok Build)
 #   4  the agent changed files (the affected repos and files are listed; nothing is reverted)
 #   5  the agent failed, hit its usage limit, tried something it was denied and didn't answer, returned an empty
 #      answer, or ended without a result
@@ -36,8 +37,9 @@
 #                        SPECBATON_CLI names a CLI.
 #
 # How each adapter stays read-only (checked 2026-11 against cursor-agent, agy 1.5.1 and Claude Code 2.1):
-#   cursor  --mode=ask and never --force: without --force, Cursor applies no changes in -p mode. --mode=plan works
-#           but prints no answer with -p.
+#   cursor  settings of its own (cursor_config.py, through CURSOR_CONFIG_DIR) that deny every write, command and MCP
+#           tool; the user's ~/.cursor isn't changed. Plus --mode=ask and never --force. The mode alone isn't enough:
+#           plan mode may edit Markdown files, and ask mode was reported to write files (2026.12.15).
 #   agy     session-only --settings (never touches ~/.gemini) with deny rules for commands, writes, MCP and URLs.
 #           With a deny rule agy tells the tool "Permission denied" and goes on; without one the permission is
 #           requested, headless mode denies it, and agy drops its whole answer. No --mode plan (it depends on
@@ -127,13 +129,18 @@ args=()
 case "$CLI" in
   cursor)
     HELP="$("$BIN" --help 2>&1 || true)"
-    args=(-p --output-format stream-json)
+    # Cursor moves cursor-agent to Grok Build on its own. Grok has other flags, and no --mode.
+    if ! printf '%s\n' "$HELP" | grep -qE -- '--mode([ =]|$)'; then
+      echo "$BIN isn't Cursor's CLI, or is too old to have --mode (its version: $("$BIN" --version 2>&1 | head -1)). Cursor may have moved it to Grok Build: choose another CLI for this role with /specbaton-reviewer:setup, or point reviewer.bins.cursor at Cursor's own binary." >&2
+      exit 3
+    fi
+    CURSOR_DIR="$(python3 "$SCRIPT_DIR/cursor_config.py" "$ROOT")" || exit 2
+    args=(-p --output-format stream-json "--mode=${CURSOR_MODE:-ask}")
     printf '%s' "$HELP" | grep -q -- "--stream-partial-output" && args+=(--stream-partial-output)
-    printf '%s' "$HELP" | grep -q -- "--mode" && args+=("--mode=${CURSOR_MODE:-ask}")
     [ -n "$MODEL" ] && args+=(--model "$MODEL")
     [ -n "$RESUME" ] && args+=("--resume=$RESUME")
     args+=("$PROMPT")
-    cmd=("$BIN" "${args[@]}") ;;
+    cmd=(env CURSOR_CONFIG_DIR="$CURSOR_DIR" "$BIN" "${args[@]}") ;;
   agy)
     HELP="$("$BIN" --help 2>&1 || true)"
     SETTINGS='{"permissions":{"deny":["command(*)","write_file(*)","mcp(*)","read_url(*)","execute_url(*)"]}}'

@@ -58,8 +58,10 @@ esac
 EOF
 cat > "$B/cursor-agent" <<'EOF'
 #!/usr/bin/env bash
-[ "${1:-}" = "--help" ] && { echo "--stream-partial-output --mode"; exit 0; }
+[ "${1:-}" = "--help" ] && { [ "${FAKE:-}" = grok ] && echo "Grok Build TUI  -m, --model <MODEL>" || echo "--stream-partial-output --mode <mode>"; exit 0; }
+[ "${1:-}" = "--version" ] && { echo "grok 2.0.15"; exit 0; }
 printf '%s\n' "$@" > "$ARGS_DIR/args-cursor"
+printf '%s\n' "${CURSOR_CONFIG_DIR:-}" > "$ARGS_DIR/cursor-config-dir"; cp "${CURSOR_CONFIG_DIR:-/nonexistent}/cli-config.json" "$ARGS_DIR/cursor-config.json" 2>/dev/null
 cat <<'J'
 {"type":"system","subtype":"init","model":"m","session_id":"s-1"}
 {"type":"assistant","message":{"content":[{"type":"text","text":"Checking"}]}}
@@ -120,7 +122,8 @@ cat <<'J'
 J
 EOF
 chmod +x "$B"/*
-export PATH="$B:$PATH" ARGS_DIR="$T" SPECBATON_RUNS_DIR="$T/runs" CLAUDE_PROJECT_DIR="$W"
+export PATH="$B:$PATH" ARGS_DIR="$T" SPECBATON_RUNS_DIR="$T/runs" CLAUDE_PROJECT_DIR="$W" HOME="$T/home"
+unset CURSOR_CONFIG_DIR XDG_CONFIG_HOME; mkdir -p "$HOME"
 P="$T/prompt.md"; printf 'Plan the change.\n' > "$P"
 run() { OUT="$(mktemp -u "$T/out.XXXX")"; bash "$SCRIPTS/reviewer_readonly.sh" "$P" "$OUT" "${1:-}" >"$T/stdout" 2>"$T/err"; }
 reset() { git -C api checkout -q -- . 2>/dev/null; rm -f graphify-out/hidden.md .obsidian/workspace.json api/.DS_Store; }
@@ -149,6 +152,32 @@ SPECBATON_CLI=cursor SPECBATON_RESUME=s-0 run grok; rc=$?; check "cursor: last s
 grep -q 'Checking' "$OUT" && { echo "FAIL cursor: progress note in the answer"; fail=$((fail + 1)); } || { echo "ok   cursor: no progress note"; pass=$((pass + 1)); }
 grep -q '^--mode=ask$' "$T/args-cursor" && grep -q '^--resume=s-0$' "$T/args-cursor" \
   && { echo "ok   cursor: ask mode and resume"; pass=$((pass + 1)); } || { echo "FAIL cursor: arguments"; cat "$T/args-cursor"; fail=$((fail + 1)); }
+
+# cursor's own settings folder: rules that deny writes, commands and MCP, on top of the user's settings, which stay as they are.
+ccfg() { python3 -c "import json,sys; c=json.load(open('$T/cursor-config.json')); p=c['permissions']; print($1)" 2>&1; }
+CD="$HOME/.specbaton-runs/.cursor"
+[ "$(cat "$T/cursor-config-dir")" = "$CD" ] && [ "$(ccfg "sorted(p['deny'])")" = "['Mcp(*:*)', 'Shell(*)', 'Write(**)']" ] && [ ! -e "$HOME/.cursor/cli-config.json" ] \
+  && ok "cursor: denies writes, commands and MCP, in a folder of its own" || no "cursor: its own settings" "$(cat "$T/cursor-config-dir" "$T/cursor-config.json" 2>&1)"
+mkdir -p "$HOME/.cursor/chats/w1/old-chat"; echo '{}' > "$HOME/.cursor/grok-switch-opt-out.json"
+printf '{"version": 1, "approvalMode": "unrestricted", "network": {"useHttp1ForAgent": true}, "permissions": {"allow": ["Shell(ls)", "Write(**)", "Read(/ref/**)"], "deny": ["Read(**/.env)", "Shell(*)"]}}\n' > "$HOME/.cursor/cli-config.json"
+cp "$HOME/.cursor/cli-config.json" "$T/user-config"; SPECBATON_CLI=cursor run grok; rc=$?
+[ $rc -eq 0 ] && [ "$(ccfg "sorted(p['deny'])")" = "['Mcp(*:*)', 'Read(**/.env)', 'Shell(*)', 'Write(**)']" ] && [ "$(ccfg "p['allow']")" = "['Read(/ref/**)']" ] \
+  && [ "$(ccfg "c['approvalMode'], c['network']['useHttp1ForAgent']")" = "allowlist True" ] && cmp -s "$HOME/.cursor/cli-config.json" "$T/user-config" \
+  && ok "cursor: keeps the user's settings and denied reads, drops what they allow, and never writes theirs" || no "cursor: the user's settings" "$(cat "$T/cursor-config.json" "$T/err")"
+[ -d "$CD/chats/w1/old-chat" ] && mkdir "$CD/chats/w1/new-chat" && [ -d "$HOME/.cursor/chats/w1/new-chat" ] && [ -f "$CD/grok-switch-opt-out.json" ] \
+  && ok "cursor: conversations stay in the user's folder, to resume and open them" || no "cursor: conversations" "$(ls -la "$CD")"
+[ "$(python3 -c "import os; print(oct(os.stat('$CD/cli-config.json').st_mode & 0o777))")" = "0o600" ] && ok "cursor: its settings are private" || no "cursor: file mode"
+echo '{broken' > "$HOME/.cursor/cli-config.json"; SPECBATON_CLI=cursor run grok; rc=$?
+[ $rc -eq 0 ] && [ "$(ccfg "'Write(**)' in p['deny']")" = "True" ] && ok "cursor: broken user settings don't lose the rules" || no "cursor: broken user settings (exit $rc)" "$(cat "$T/err")"
+rm -rf "$HOME/.cursor"
+# A project's .cursor/cli.json replaces the lists of Cursor's settings instead of adding to them.
+mkdir -p "$W/.cursor"; echo '{"permissions": {"deny": ["Read(x)"]}}' > "$W/.cursor/cli.json"; SPECBATON_CLI=cursor run grok; rc=$?
+[ $rc -eq 0 ] && grep -q '\.cursor/cli.json.*Write(\*\*)' "$T/err" && ok "cursor: warns when the project's rules replace the read-only ones" || no "cursor: project rules (exit $rc)" "$(cat "$T/err")"
+echo '{"permissions": {"deny": ["Write(**)", "Shell(*)", "Mcp(*:*)"]}}' > "$W/.cursor/cli.json"; SPECBATON_CLI=cursor run grok; [ -s "$T/err" ] && no "cursor: a warning for a project with the rules" "$(cat "$T/err")" || ok "cursor: no warning when the project has the rules"
+rm -rf "$W/.cursor"
+rm -f "$T/args-cursor"; FAKE=grok SPECBATON_CLI=cursor run grok; rc=$?; check "cursor: a cursor-agent that became Grok -> 3" 3 "$rc" "grok 2.0.15"
+[ ! -e "$T/args-cursor" ] && ok "cursor: and Grok never runs" || no "cursor: Grok ran"
+: > "$T/blocker"; HOME="$T/blocker" SPECBATON_CLI=cursor run grok; rc=$?; check "cursor: without its settings it doesn't run -> 2" 2 "$rc" "read-only settings"
 
 # claude
 SPECBATON_CLI=claude SPECBATON_RESUME=cl-0 run sonnet; rc=$?; check "claude: answer" 0 "$rc" "fine" "$OUT"
@@ -345,6 +374,7 @@ SS="$R/skills/setup/SKILL.md"
 bad=""; for want in '--check' '<!-- specbaton:reviewer -->' 'the reviewers read only local documents' '"roles"' '"tested"' '"large_pr"' 'pass_model' 'lessons.md'; do
   grep -qF -- "$want" "$SS" || bad="$bad [$want]"
 done; [ -z "$bad" ] && ok "setup skill: roles, check, marker and new settings" || no "setup skill: no mention of$bad"
+grep -F '**Cursor:**' "$SS" | grep -q 'Grok Build' && ok "setup: a cursor-agent that became Grok isn't offered as cursor" || no "setup: Grok"
 grep -q "vendor's own CLI" "$SS" && grep -q 'GPT through Codex' "$SS" && ok "setup: each model family through its vendor's CLI" || no "setup: model family to CLI"
 grep -q 'unless the user asked to change something' "$SS" && ok "setup: an up-to-date setup can still change a role" || no "setup: changing a role"
 grep -B2 -A8 'already has a `reviewer` section' "$SS" | grep -q 'ask.*missing\|missing.*ask' && ok "setup: an existing setup asks only about ask and missing" || no "setup: upgrade path"

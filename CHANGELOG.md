@@ -1,5 +1,17 @@
 # Changelog
 
+## Reviewer 0.4.1 · 2026-12-18
+
+Cursor's reviewer can't write files anymore.
+
+- **The `cursor` adapter denies every write, command and MCP tool.** `cursor_config.py` writes settings of the reviewer's own in `~/.specbaton-runs/.cursor`: the user's, with `Write(**)`, `Shell(*)` and `Mcp(*:*)` added to `permissions.deny`, and only the `Read(...)` rules left in `permissions.allow`. The wrapper runs Cursor with them through `CURSOR_CONFIG_DIR`. The user's `~/.cursor` settings are only read. Conversations stay in the user's `chats/`, so the ones already open can still be resumed.
+- **A warning when a project's `.cursor/cli.json` has its own `permissions.deny`.** Cursor uses that list instead of the reviewer's, so without the three rules only the snapshot guards the run.
+- **A `cursor-agent` that became Grok Build stops with exit code 3** and says so. Cursor makes that move on its own, in the background, and the wrapper used to pass Grok the flags of Cursor's CLI.
+
+Why: in a setup's real test, Cursor 2026.12.15 wrote files in ask mode. Checked by hand in a throwaway repo: with `--mode=ask` alone and a prompt that asked for it, it created two files (one in a hidden folder) and edited a third, and refused only the shell command. Plan mode isn't a way out: that version only refuses to edit files that aren't Markdown. With the new settings, the same prompt got the four steps refused ("Blocked by permissions configuration") and nothing changed. The snapshot always caught such a write, but only after it was made.
+
+Ruled out: plan mode; writing the rules into the user's `~/.cursor` or the project's `.cursor/cli.json`, which would also bind the user's own Cursor; a new folder per run, which would lose the conversations to resume; and an adapter for Grok Build, which needs its own check by hand (maybe later: its documentation describes a read-only sandbox).
+
 ## Reviewer 0.4.0 and memory 0.6.0 · 2026-12-18
 
 The session that coordinates a review reads less, for fewer turns.

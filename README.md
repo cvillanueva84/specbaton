@@ -193,7 +193,7 @@ Open the memory layer as an [Obsidian](https://obsidian.md) vault for a dashboar
 
 | `cli` | Tool | How it stays read-only | Resumes with |
 | --- | --- | --- | --- |
-| `cursor` | Cursor (`cursor-agent`) | `--mode=ask`, never `--force` | `--resume=<id>` |
+| `cursor` | Cursor (`cursor-agent`) | Settings of its own (`~/.specbaton-runs/.cursor`) that deny every write, command and MCP tool, plus `--mode=ask`, never `--force` | `--resume=<id>` |
 | `agy` | Antigravity (`agy`) | Session-only `--settings` with deny rules for commands, writes, MCP and URLs | `--conversation <id>` |
 | `claude` | Claude Code with another model | `--tools "Read,Grep,Glob"`, no MCP tools, no user or project settings (so no hooks or plugins) | `--resume <id>` |
 | `custom` | Any CLI | Its own read-only mode | When it supports it; otherwise each round carries the previous output |
@@ -281,19 +281,21 @@ To uninstall, `claude plugin uninstall specbaton@specbaton`. Your memory files, 
 - **The handoff doesn't run when you say goodbye.** Short goodbyes ("bye", "good night", "chao") count only at the start or end of a message, so "the goodbye screen has a bug" isn't one. Run `/specbaton:handoff`, or add your own phrases in `farewell_patterns`.
 - **`/specbaton:implement` keeps asking for permission.** Accept-edits mode approves file edits only: the implementer's test commands, and the session's own verification runs, still ask. For an unattended run, allow the project's test commands (and `git diff`) in `/permissions` or the project's `.claude/settings.json`, or use auto mode (Shift+Tab cycles the modes).
 - **The reviewer stops with exit code 3** (the CLI isn't installed, signed in or trusting the folder), **4** (the agent changed files: nothing is reverted, and Claude shows what changed) **or 5** (another failure, with its log). The commands say which, and offer to go on without the reviewer when it can't run. When several reviewers run at once, they share the workspace: an exit 4 can't be pinned on one of them, so Claude lists every run that overlapped.
+- **The `cursor` reviewer stops with exit code 3 and names Grok.** Cursor moves `cursor-agent` to Grok Build on its own, in the background, and Grok takes other flags. Choose another CLI for that role with `/specbaton-reviewer:setup`, or point `reviewer.bins.cursor` at Cursor's own binary.
+- **The `cursor` reviewer warns about `.cursor/cli.json`.** A `permissions.deny` in the project's file replaces the reviewer's rules instead of adding to them. Add `Write(**)`, `Shell(*)` and `Mcp(*:*)` there. Without them, a write is still detected (exit code 4), but not prevented.
 - **A reviewer's live log stays quiet for minutes.** Reviewers with high reasoning take a few minutes per run. A `custom` CLI with `output` `text` writes only its final answer, at the end; Codex with the setup's command streams each event instead. A Codex usage limit stops the run with exit code 5 and says when it resets.
 
 ## Development
 
-Version 0.6.0 (memory) and 0.4.0 (reviewer), early. See [CHANGELOG.md](CHANGELOG.md).
+Version 0.6.0 (memory) and 0.4.1 (reviewer), early. See [CHANGELOG.md](CHANGELOG.md).
 
 - `bash tests/hooks.test.sh` checks the memory plugin's hooks and settings with simulated hook inputs.
 - `bash tests/setup.test.sh` checks how a second setup finds what's in place, what's missing and what's new.
 - `bash tests/graphs.test.sh` checks how units are discovered for the code graphs, and builds real graphs when graphify is installed.
 - `bash tests/implement.test.sh` checks how `tasks.py` splits a change's tasks into units, the working-tree snapshots of `snapshot.sh` (a same-size edit in the same second included), and that the implementer's prompt and every skill's scripts line up.
-- `bash tests/reviewer.test.sh` checks the wrapper with fake CLIs for the four adapters (answers, resume flags, denied actions, writes inside repos and inside ignored folders, unknown models, usage limits, Codex's JSON Lines events and secret masking), what `change_diff.sh` leaves out of each role's diff, each role's settings and the old settings' fallback, the setup's check of an existing setup, the grouping of a big pull request's files, the batch runner's parallel cap and time limit, how `review_md.py` builds `review.md` and reads it in parts (nothing it can't parse stays hidden), and that the prompts, the skills and the review skill template line up.
+- `bash tests/reviewer.test.sh` checks the wrapper with fake CLIs for the four adapters (answers, resume flags, denied actions, writes inside repos and inside ignored folders, Cursor's read-only settings, unknown models, usage limits, Codex's JSON Lines events and secret masking), what `change_diff.sh` leaves out of each role's diff, each role's settings and the old settings' fallback, the setup's check of an existing setup, the grouping of a big pull request's files, the batch runner's parallel cap and time limit, how `review_md.py` builds `review.md` and reads it in parts (nothing it can't parse stays hidden), and that the prompts, the skills and the review skill template line up.
 - `claude plugin validate .` checks the marketplace and each plugin's manifest.
-- The read-only behavior of each real CLI was checked by hand in November 2026, against Cursor's CLI, Antigravity 1.5.1 and Claude Code 2.1, and Codex 0.175 as `custom` in December 2026. The review roles were checked by hand in December 2026 on throwaway projects with planted bugs, with Cursor, Antigravity and Codex in one review.
+- The read-only behavior of each real CLI was checked by hand in November 2026, against Cursor's CLI, Antigravity 1.5.1 and Claude Code 2.1, and Codex 0.175 as `custom` in December 2026. Cursor was checked again in December 2026, on 2026.12.15, with the settings that deny writes. The review roles were checked by hand in December 2026 on throwaway projects with planted bugs, with Cursor, Antigravity and Codex in one review.
 
 Issues and pull requests are welcome. Run the tests before opening one.
 

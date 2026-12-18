@@ -55,7 +55,7 @@ Show the user which ones are installed. Each role picks one in step 3, and they 
 
 | `cli` | Tool | Read-only through | Resumes with |
 | --- | --- | --- | --- |
-| `cursor` | Cursor (`cursor-agent`) | `--mode=ask` | `--resume=<id>` |
+| `cursor` | Cursor (`cursor-agent`) | Settings of its own that deny writes, commands and MCP, plus `--mode=ask` | `--resume=<id>` |
 | `agy` | Antigravity (`agy`) | session `--settings` with deny rules | `--conversation <id>` |
 | `claude` | Claude Code with another model | `--tools "Read,Grep,Glob"`, no MCP, no user or project settings | `--resume <id>` |
 | `custom` | Any other CLI | its own read-only mode; the git snapshot guards it anyway | when it supports it |
@@ -88,7 +88,7 @@ That's OpenAI's Codex, as checked by hand in 2026-12 with `codex-cli` 0.175. `--
 
 ## 3. Sign-in and models (⏸ CONFIRM)
 
-- **Cursor:** `cursor-agent status`; models with `cursor-agent --list-models` (or `cursor-agent models`). Cursor asks to trust the workspace the first time: if the test in step 6 exits with 3 for that, the user runs `cursor-agent` once in the root, accepts and exits.
+- **Cursor:** when `cursor-agent --version` says `grok`, Cursor has moved it to Grok Build, which isn't the `cursor` adapter's CLI: the wrapper stops with 3. Offer another CLI, or Cursor's own binary in `bins` if it's still installed. Otherwise, `cursor-agent status`; models with `cursor-agent --list-models` (or `cursor-agent models`). Cursor asks to trust the workspace the first time: if the test in step 6 exits with 3 for that, the user runs `cursor-agent` once in the root, accepts and exits.
 - **Antigravity:** `agy models`. If it fails for sign-in, the user runs `agy` once and signs in.
 - **Claude:** `claude --version`; the models are the ones the user's plan offers (aliases such as `sonnet`, `opus` and `haiku` work).
 
