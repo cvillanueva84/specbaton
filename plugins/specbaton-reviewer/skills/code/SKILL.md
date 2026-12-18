@@ -37,13 +37,14 @@ The jobs file has one line per run, tab-separated: `<role>` (`file`, `integratio
 **Exit codes.** The runner exits with 0 when every run succeeded, 4 when a run changed files, 1 when a run failed, and 2 for wrong usage. Each `done` line carries its run's own code:
 - `4` (from the runner or a run): stop and show what changed (`git status` and `git diff` in each repo). Say which runs were going at the same time: the write can't be pinned on one. Revert nothing.
 - `exit=timeout`: the run never reached its own read-only check, so do it yourself: compare `git status --porcelain --ignored` of each repo, the root and an external memory layer with how they were before launching. Anything new is handled like a `4`; otherwise, like a `5`.
-- `3`, `5` or any other code (`2`, a negative code from a signal): that role's result is missing. Show the error and the log, and go on with the others (A.8 says how to record it). When every CLI role failed with `3`, offer to do the compliance review yourself with its prompt (`generated_by` says `claude` for it, and there are no rounds).
+- `3`, `5` or any other code (`2`, a negative code from a signal): that role's result is missing. Show the error. Before building `review.md`, ask the user whether to run that role on another CLI, above all when it hit its usage limit, or to go on without it. For one run on another CLI, put `SPECBATON_ROLE=<role> SPECBATON_CLI=<cli>` in front of the wrapper and give it the model as its third argument (`review.md` records what really ran). Without it, A.8 records the role as skipped. If it only runs later, `review_md.py` `replace <review.md> <TAG> <output>` adds it: triage its findings too. When every CLI role failed with `3`, offer to do the compliance review yourself with its prompt (`generated_by` says `claude` for it, and there are no rounds).
 
 ## What you read
 
 What you read stays in your context, and every later turn reads it again: that's most of what a review costs. So:
 - **The roles' outputs** only through `review_md.py` (A.8): its index, then the findings worth opening. Its path is `"${CLAUDE_SKILL_DIR}/../../scripts/review_md.py"`, run with `python3`.
 - **A run's log or `.meta.json`** only when the run failed or ran out of time. Don't poll: you're told when it ends.
+- **Several reads in one call:** every call is a turn that reads the whole context again. Put the ranges, files and searches you already know you need in one command, or in parallel calls.
 - **Diffs** first with `--stat`, then one file at a time. Never print a whole diff file or prompt.
 - **Code** by function and its callers (`grep -n`, then those lines), not by file.
 - **`gh`** with only the fields you need (`--json … --jq …`).
@@ -101,7 +102,7 @@ If they say no, go on here, and don't offer it again for that phase.
    - **CLI roles:** one jobs file for the batch runner, with a line per `F` group, one for integration and one for compliance (only the roles that run).
    - **Subagents:** while the runner works, launch `TI` and each `TF` as `general-purpose` subagents with `model: "<pass_model>"`, `effort: "<pass_effort>"` (left out when it's empty, or when the Agent tool has no such parameter) and the prompt as their whole message. Each writes its review to its `{{OUTPUT_PATH}}`: if the file isn't there when it returns, ask it once with `SendMessage`, and if it still isn't, its result is missing. Don't give them your context, your conclusions or the other reviews.
    - **Read-only check.** Save `git -C <repo> status --porcelain --ignored` for each of the change's repos before launching and before each batch of subagents, and compare it when the batch returns. If anything changed, stop and show it; revert nothing.
-8. **`review.md`.** Write its frontmatter (below; `round: 1`, `state: open`, `verdict` and `reviewer_chat` empty) to a scratch file. Then:
+8. **`review.md`.** Write its frontmatter (below; `round: 1`, `state: open`, `verdict`, `reviewer_chat` and `validator_run` empty) to a scratch file. Then:
    `python3 "${CLAUDE_SKILL_DIR}/../../scripts/review_md.py" assemble "<DIR>/review.md" --front <file> --title "# Review: <TICKET> — <change>" --section <TAG>=<output file> … --skip "<TAG>=<why>" …`
    Give one `--section` per output, and one `--skip` per role that didn't run (off, or its exit code). The tags are `C`, `I`, `F:<group>`, `TI` and `TF:<group>`. A review that replaces an old one (step 1) needs `--force`. The script orders the sections, sets the verdict (the worst of the roles': `fail` over `pass_with_risks` over `pass`) and the validator's conversation, and prints the **index**: every finding by file and line, with its severity, id (`F:g01#2`), size, how it was checked and title. Exit 3: it couldn't read part of an output, so read each section listed as `unparsed` whole (`show <review.md> <TAG>`), and triage its findings too.
 9. **Triage.** Group the index by root cause: several roles often raise the same defect, near the same lines. For each cause with a High or a Medium, open its fullest finding (`review_md.py` `show <review.md> <id> …`, many ids at once), better one checked by running. Open another only when its title, place or check says something the first doesn't. For Low and Hardening the index is enough, unless you doubt it.
@@ -114,7 +115,7 @@ If they say no, go on here, and don't offer it again for that phase.
    - Decision and Response stay empty.
    - Compare the tracker's ticket (scope and acceptance criteria) with the pull request's text. Before saying an acceptance criterion is missing, read the parent story or epic and what it leaves out of this story. If they don't match, add a `*(Ticket.)*` row with the difference.
    - At the end, run `review_md.py` `check <review.md>`: it lists findings without a row and ids that don't exist. Fix the triage until there are none.
-10. Show the user the verdict, the count per severity, the blocking findings and your triage. **Fix nothing** until the user says what to handle. With their decisions, fill the "User's decision" column: fix, dismiss or postpone. Then, "Between phases".
+10. Show the user the verdict, the count per severity, the blocking findings and your triage. **Fix nothing** until the user says what to handle. With their decisions, fill the "User's decision" column: fix, dismiss or postpone. Then, before anything else (a fix, a draft of comments, a reply on the pull request), offer the clean session of "Between phases", and wait for the answer.
 
 ## Between rounds: fixes
 
@@ -129,11 +130,11 @@ Never write the state of the commit ("uncommitted", "next: commit") in a Respons
 
 One reviewer validates every finding, whatever its origin: the **validator**. It's compliance or, when it's off, integration. When both are off, there are no validation rounds: say so and stop. Per-file and subagent conversations are never resumed.
 
-1. Run `review_md.py` `triage` on `review.md`, for `reviewer_chat`, `validator`, `generated_by`, `round`, `heads` and the triage table. If a finding has no Response, ask the user before going on.
+1. Run `review_md.py` `triage` on `review.md`, for `reviewer_chat`, `validator`, `validator_run`, `generated_by`, `round`, `heads` and the triage table. If a finding has no Response, ask the user before going on.
 
    **A review from before 0.3.0** has no `validator`, and its origins are `A` and `T`. Its conversation belongs to the CLI and model in its `generated_by` (`<the CLI's --version output> · model <model>; reviewer pass: …`), whatever the settings say now: run the wrapper with `SPECBATON_CLI=<cursor, agy, claude or custom>` and the model as its third argument, without `SPECBATON_ROLE`. Its validator's section is everything between the frontmatter and `## Reviewer pass (Claude)`. `review_md.py` only reads such a review's triage: replace that section and the frontmatter by hand.
 2. Build the updated diffs (same base, same exclusions): the validator gets the full diff when it's compliance, and the team's diff when it's integration. Then the list of new commits since the previous round's `heads` (`git -C <repo> log --oneline <head>..HEAD`).
-3. Copy `${CLAUDE_SKILL_DIR}/../../prompts/review-followup.md` to a temporary file, replacing `{{ROUND}}` (round + 1), `{{CHANGE}}`, `{{SCOPE}}`, `{{RESPONSES}}` (one line per triage row, starting with its origin, with its response and its evidence), `{{NEW_COMMITS}}` and `{{DIFF}}`. `{{PREVIOUS_OUTPUT}}` stays empty, unless the validator's CLI can't resume (its `cli` is `custom` and `custom_resume` is false): then it's "## Your previous review" followed by the validator's section (`show <review.md> <TAG>`, into the file). Run the wrapper with `SPECBATON_ROLE=<validator>` (or as step 1 says for an old review) and, when its CLI can resume, `SPECBATON_RESUME=<reviewer_chat>` in front. With exit `4`, stop and show what changed. With another failure, show the error and the log and stop: the user can validate again, or change the validator's CLI and start a new review.
+3. Copy `${CLAUDE_SKILL_DIR}/../../prompts/review-followup.md` to a temporary file, replacing `{{ROUND}}` (round + 1), `{{CHANGE}}`, `{{SCOPE}}`, `{{RESPONSES}}` (one line per triage row, starting with its origin, with its response and its evidence), `{{NEW_COMMITS}}` and `{{DIFF}}`. `{{PREVIOUS_OUTPUT}}` stays empty, unless the validator's CLI can't resume (its `cli` is `custom` and `custom_resume` is false): then it's "## Your previous review" followed by the validator's section (`show <review.md> <TAG>`, into the file). Run the wrapper with `SPECBATON_ROLE=<validator>` (or as step 1 says for an old review). The conversation lives in the CLI and model of `validator_run`: when the settings now say another, add `SPECBATON_CLI=<its cli>` and give its model as the third argument. When its CLI can resume, put `SPECBATON_RESUME=<reviewer_chat>` in front. With exit `4`, stop and show what changed. With another failure, show the error and the log and stop: the user can validate again later or, above all when it hit its usage limit, on another CLI (as a role in round 1), without `SPECBATON_RESUME` and with `{{PREVIOUS_OUTPUT}}` filled.
 4. Run `review_md.py` `replace <review.md> <C or I> <output> --set round=<n> --set "heads=<…>" --set date=<today>`. It swaps the validator's section, sets the verdict (the validator's, which now covers every open finding) and prints what's still open, whoever raised it. Exit 3: as in A.8. Redo the triage only for the findings marked **not resolved**, **insist** or **new**, keeping the closed rows. The ids in the rows are round 1's: don't run `check` again.
 5. **Closing.**
    - When the verdict is `pass`, or no open findings remain except postponed ones, set `state: closed`.
@@ -142,28 +143,7 @@ One reviewer validates every finding, whatever its origin: the **validator**. It
 
 ## C. Learning (`/specbaton-reviewer:code <change> learn [ticket]`)
 
-Turns what the human reviewers found on the pull request and the roles missed into lessons and, when the pattern repeats, into improvements to the team's review skill (`.claude/skills/<skill>/`). It runs once the pull request has comments from human reviewers, and can run again: each run processes only what's new.
-
-1. Run `review_md.py` `triage` and `index` on `review.md` (a review from before 0.3.0 has no index: read it whole), for the pull request and the repo (`ticket`, `heads`), the findings, the triage and `learned_until`, when it exists. Open with `show` the findings that look like a human one.
-2. Run `bash "${CLAUDE_SKILL_DIR}/../../scripts/pr_human_comments.sh" <repo> <pull request> [<learned_until>]` into a temporary file. If there are none, say so and stop. Read each thread whole, and don't count what the reviewer withdrew.
-3. Classify each human finding, one per root cause even when it spans several comments:
-   - **`caught`:** a role found it, and it was handled. Cite the finding and the roles that raised it (for example `F+TI`; `A`, `T` or `A+T` in a review from before 0.3.0). A row whose origin is `Claude` alone wasn't a role's catch: it's a `missed-*`, and say the triage had it.
-   - **`caught-dismissed`:** a role found it and the triage dismissed it. The gap was ours: tell the user separately.
-   - **`missed-covered`:** no role caught it, but a pass of the skill or a lesson covers it.
-   - **`missed-uncovered`:** neither the passes nor the lessons cover it.
-   - **`out-of-scope`:** a style preference, a product decision, or something outside the pull request and its ticket. It's recorded, and becomes a lesson when it was already seen in another pull request.
-4. **Evidence.**
-   - In `.claude/skills/<skill>/references/evidence/pr-feedback-<YYYY-MM>.md`, add a section per pull request with one row per finding: the pointer (`repo#PR / id`), the roles, the class and the finding in one line. No reviewer names, personal data or key values.
-   - In the `## Validation results` table of `SOURCES.md`, add a row with each class's count and the rate (`caught` over `caught` plus `missed-*`, counting what any role caught), and add a line to the changelog.
-5. **Lessons and skill.** Propose the changes, without applying them yet:
-   - **For each `missed-*`, and each `out-of-scope` already seen in another pull request,** a lesson in `.claude/skills/<skill>/references/lessons.md` (A.6 creates it): rule · scope · evidence · last confirmed. When it already exists, update its evidence and date, and tell the user the rule existed and wasn't applied.
-   - **`SKILL.md` changes only when** the pattern shows up in two or more pull requests, it's High, or a pass gave false positives twice. Prefer sharpening a pass's question or adding an example to a new pass, which needs a Scope (`file`, `integration` or `compliance`).
-   - **When the pattern depends on something no role can read or run** (code loaded at runtime, production data), it goes to "Known limitations" in `SPEC.md`.
-   - **`SKILL.md` goes whole into the CLI roles' prompts,** so it stays free of references (the lessons included) and under 12 KB.
-
-   Show the user the diff. With their OK, apply it, and when `SKILL.md` changed, check its frontmatter (`name` and `description`) and its size (`wc -c`).
-6. In the review's frontmatter, set `learned_until` to the date on the script's `last:` line.
-7. Show the user the counts, the triage dismissals that turned out real, and the changes, applied or pending.
+Read `${CLAUDE_SKILL_DIR}/references/learn.md` and follow it: it compares what the human reviewers found with what the roles found, and improves the team's review skill. Its comments script is `bash "${CLAUDE_SKILL_DIR}/../../scripts/pr_human_comments.sh" <repo> <pull request> [<learned_until>]`.
 
 ## `review.md` frontmatter
 
@@ -179,6 +159,7 @@ heads: <repo>@<short sha>, …
 groups: <how many; 0 on a small pull request>
 validator: <compliance | integration; empty when both are off>
 reviewer_chat: <the validator's conversation_id>
+validator_run: <the CLI and model it ran on>
 round: <n>
 verdict: <pass | pass_with_risks | fail>
 state: <open | closed | needs-decision>

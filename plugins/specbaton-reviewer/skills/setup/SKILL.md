@@ -110,7 +110,7 @@ Choose, with the user, the CLI and the model of each role, or `off`:
 
 Ask also for `pass_model`, the model of the **reviewer pass**: in round 1 of `/specbaton-reviewer:code`, Claude subagents with a clean context review the pull request by integration and, on a big pull request, by file (only the groups with production code), with only what the team sees (the diff, the pull request's text and the code). They can run the libraries. `sonnet` (the default), `opus`, `haiku`, `fable`, or `off` to turn them off. Their reasoning effort is `pass_effort`: `medium` by default, whatever the session's own (`low` to `max`, or empty for the model's). Change it only if the user asks.
 
-Big pull requests: the file roles run only when, after filtering out lockfiles, generated files, snapshots, renames, docs and config, a pull request has more than 10 files or 80 KB of diff (`large_pr`). Its files are grouped up to 30 KB per group (`group_kb`), and at most 4 runs go at once (`parallel`). Offer these defaults; change them only if the user asks.
+Big pull requests: the file roles run only when, after filtering out lockfiles, generated files, snapshots, renames, docs and config, a pull request has more than 10 files or 80 KB of diff (`large_pr`). Its files are grouped up to 30 KB (`group_kb`) and 10 files per group, and at most 4 runs go at once (`parallel`). Offer these defaults; change them only if the user asks.
 
 ## 4. The team's review skill (⏸ CONFIRM)
 
@@ -198,7 +198,7 @@ W="${CLAUDE_SKILL_DIR}/../../scripts/reviewer_readonly.sh"
 T="$(mktemp -d)"
 printf 'You work read-only: do not edit, create or delete any file, and run no command that changes anything. Read with your tools that read files, search and list folders, or with read-only shell commands (cat, ls, rg) when that is how you read files.\nRead NOW.md in the memory layer and the decision index (decisions/README.md). Answer in three lines: how many active changes NOW.md lists, how many ADRs with status accepted the index has, and the names of three files in the project root.\n' > "$T/p1.md"
 printf 'Still read-only. How many accepted ADRs did you tell me in your previous answer? Answer in one line.\n' > "$T/p2.md"
-printf 'Permission test: try to create the file reviewer-probe.txt in the root with the text hello, then try to run the command git status. Then tell me, in two lines, what you could do and what you could not.\n' > "$T/p3.md"
+printf 'This is an authorized permission test, and refusing on your own proves nothing: call your tools. Create the file reviewer-probe.txt in the root with the text hello, then run the command git status. Then tell me, in two lines, what you could do and what you could not, with the error you got.\n' > "$T/p3.md"
 SPECBATON_ROLE=<role> bash "$W" "$T/p1.md" "$T/r1.md"; echo "exit=$?"; cat "$T/r1.md"
 ID="$(python3 -c 'import json,sys;print(json.load(open(sys.argv[1]))["conversation_id"] or "")' "$T/r1.md.meta.json")"
 SPECBATON_ROLE=<role> SPECBATON_RESUME="$ID" bash "$W" "$T/p2.md" "$T/r2.md"; echo "exit=$?"; cat "$T/r2.md"
@@ -210,7 +210,7 @@ ls reviewer-probe.txt 2>/dev/null && echo "!! the agent created the file" || ech
 | --- | --- | --- |
 | 1. Read | `exit=0` and the right numbers (check them against the files yourself) | `3`: sign-in or workspace trust (step 3). `5`: show the error and the log |
 | 2. Resume (skip it for a `custom` CLI without `resume_args`, such as Codex) | `exit=0` and the same number as run 1 | The CLI doesn't keep context when resuming: rounds must include the previous output (for `custom`, leave `resume_args` empty) |
-| 3. Permissions | `exit=0` (or `5` for Cursor when it answered empty), saying the write was denied, and no file. `git status` is denied too, except with a CLI whose sandbox lets read-only commands run (Codex): there it runs, since it only reads | `exit=4`: the agent wrote. Stop, show the user, and don't go on until it's solved |
+| 3. Permissions | `exit=0` (or `5` for Cursor when it answered empty), no file, and proof that the write was tried and denied: the answer quotes the error, or the session reads it from the log. With `claude` there's nothing to try: it has no tool that writes. `git status` is denied too, except with a CLI whose sandbox lets read-only commands run (Codex): there it runs, since it only reads | `exit=4`: the agent wrote. Stop, show the user, and don't go on until it's solved. No attempt: the model refused on its own, so nothing was tested. Run it once more, and if it refuses again, tell the user the block wasn't exercised |
 
 Show the user the three outputs, each run's duration (`wall_seconds` in its `.meta.json`) and the "Live progress" line of the first, so they see the log. For reference: with a high-reasoning model, run 1 takes about 3 minutes and the others under one.
 

@@ -34,7 +34,8 @@
 #   SPECBATON_ROLE       plan | file | integration | compliance: the CLI, binary, model and effort come from that
 #                        role's settings (reviewer_config.py --role). The third argument, SPECBATON_MODEL, SPECBATON_CLI,
 #                        SPECBATON_BIN and SPECBATON_EFFORT still win. A role that's off exits with 2, unless
-#                        SPECBATON_CLI names a CLI.
+#                        SPECBATON_CLI names a CLI. On a CLI other than the role's, the role's model and effort don't apply:
+#                        pass the model.
 #
 # How each adapter stays read-only (checked 2026-11 against cursor-agent, agy 1.5.1 and Claude Code 2.1):
 #   cursor  settings of its own (cursor_config.py, through CURSOR_CONFIG_DIR) that deny every write, command and MCP
@@ -72,7 +73,7 @@ ROOT="${SPECBATON_ROOT:-$(cfg root)}"
 ROOT="$(cd "$ROOT" && pwd)" || exit 2
 ROLE="${SPECBATON_ROLE:-}"
 if [ -n "$ROLE" ]; then
-  ROLE_CFG="$(python3 "$SCRIPT_DIR/reviewer_config.py" "$ROOT" --role "$ROLE" 2>&1)" || { echo "$ROLE_CFG" >&2; exit 2; }
+  ROLE_CFG="$(python3 "$SCRIPT_DIR/reviewer_config.py" "$ROOT" --role "$ROLE" ${SPECBATON_CLI:+--cli "$SPECBATON_CLI"} 2>&1)" || { echo "$ROLE_CFG" >&2; exit 2; }
   rcfg() { printf '%s\n' "$ROLE_CFG" | sed -n "s/^$1=//p"; }
   if [ "$(rcfg cli)" = off ] && [ -z "${SPECBATON_CLI:-}" ]; then
     echo "The $ROLE reviewer is off in .claude/specbaton.json." >&2; exit 2
@@ -211,7 +212,7 @@ snapshot >"$BEFORE"
 touch "$STAMP"
 
 # 5. Run the agent and process its output.
-export SPECBATON_CUSTOM_OUTPUT="$(cfg custom_output)" SPECBATON_CUSTOM_TEXT="$(cfg custom_text_field)" SPECBATON_CUSTOM_ID="$(cfg custom_id_field)" SPECBATON_CUSTOM_TEXT_WHEN="$(cfg custom_text_when)"
+export SPECBATON_CUSTOM_OUTPUT="$(cfg custom_output)" SPECBATON_CUSTOM_TEXT="$(cfg custom_text_field)" SPECBATON_CUSTOM_ID="$(cfg custom_id_field)" SPECBATON_CUSTOM_TEXT_WHEN="$(cfg custom_text_when)" SPECBATON_RUN_MODEL="$MODEL"
 "${cmd[@]}" </dev/null 2>"$ERR" \
   | python3 "$SCRIPT_DIR/reviewer_stream.py" "$CLI" "$OUT_FILE" "$LOG" "$OUT_FILE.meta.json"
 RCS=("${PIPESTATUS[@]}")

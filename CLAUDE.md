@@ -16,7 +16,7 @@ A Claude Code plugin marketplace with two plugins that install separately. `READ
 | Task | Command |
 | --- | --- |
 | Hooks, `config.py` | `bash tests/hooks.test.sh` |
-| `check.py`, `obsidian.py` (a second setup) | `bash tests/setup.test.sh` |
+| `check.py`, `memory_size.py`, `obsidian.py` (a second setup) | `bash tests/setup.test.sh` |
 | `units.py`, `graphs.sh` | `bash tests/graphs.test.sh` (real build only when `graphify` is installed) |
 | `tasks.py`, `snapshot.sh`, the implementer prompt, every skill's `allowed-tools` | `bash tests/implement.test.sh` |
 | Reviewer wrapper, stream parser, `change_diff.sh`, `review_md.py`, review skill template | `bash tests/reviewer.test.sh` |
@@ -51,6 +51,7 @@ A Claude Code plugin marketplace with two plugins that install separately. `READ
 
 - Only bash, the python3 standard library, git and perl (`change_diff.sh`). They must run on macOS (BSD tools) and Linux.
 - Hooks source `plugins/specbaton/hooks/lib.sh` and fail open: they print nothing and exit 0 without `.claude/specbaton.json`, without `python3`, or with `SPECBATON_CHILD=1` (set by the reviewer wrapper).
+- Never import the memory files (`NOW.md`, `decisions/README.md`) in a project's rules: an `@` import is read whole in every turn, subagents included, and it would hand the author's decisions to the reviewer pass. Skills read `NOW.md` once and search the index.
 - Hooks only add text to the session. The memory plugin sends nothing anywhere; only the reviewer sends the diff and files to the chosen CLI. Keep README's Privacy paragraph true.
 - Each script's header comment documents its usage and exit codes, and skills depend on them (wrapper `0/2/3/4/5`, stream parser `6`, `config.py` and `check.py` `0/1/2`, `review_md.py` `0/1/2/3`). Change a code only together with every skill that handles it.
 - The reviewer's read-only guarantee is the wrapper's git snapshot before and after the run. Each adapter's flags are documented in the header of `reviewer_readonly.sh` and in README's reviewer table, and were checked by hand against the real CLIs in 2026-11 (Cursor again in 2026-12, with the settings `cursor_config.py` writes). Check them by hand again when an adapter's flags change.

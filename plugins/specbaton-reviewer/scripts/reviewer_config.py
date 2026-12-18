@@ -7,6 +7,9 @@ Usage:
     reviewer_config.py [project dir] --role ROLE     a review role's resolved settings, four lines: cli=, bin=, model=,
                                                      effort= (ROLE: plan, file, integration or compliance; cli=off
                                                      when the role is off)
+    reviewer_config.py [project dir] --role ROLE --cli CLI
+                                                     the same, for a run of that role on another CLI: its bin, and no
+                                                     model or effort, which belong to the role's own CLI
     reviewer_config.py [project dir] --check         what an existing reviewer setup lacks, for /specbaton-reviewer:setup
     reviewer_config.py [project dir] --custom-args MODEL RESUME_ID PROMPT_FILE
                                                      the custom adapter's command, NUL-separated
@@ -37,7 +40,8 @@ custom_output (text, json or jsonl), custom_text_field, custom_text_when (JSON),
 the memory plugin's check.py. States: ok (in place), ask (new since the setup ran: offer it, absent means the default)
 and missing (part of the setup, not there). Items: roles, large_pr, group_kb, parallel, change_dir, plan_path, skill,
 skill_scope (only when the skill exists: its passes table has a Scope column) and rules (the reviewer's block in the
-rules file, found by its marker or its heading, with the line about local documents). Without a "reviewer" section it
+rules file, found by its marker, its heading or, when it was translated, the two commands it names, with the line about
+local documents). Without a "reviewer" section it
 prints only "missing<TAB>reviewer". It never writes.
 
 Exit codes: 0 found (or checked), 1 no settings file, 2 the file isn't valid JSON, a custom command is missing or the
@@ -45,6 +49,7 @@ role is unknown.
 """
 import json
 import os
+import re
 import sys
 
 DEFAULTS = {
@@ -96,8 +101,9 @@ def load(start):
         return root, json.load(fh)
 
 
-def resolve_role(rev, role):
-    """A review role's cli, bin, model and effort; cli is "off" when the role is off."""
+def resolve_role(rev, role, other=None):
+    """A review role's cli, bin, model and effort; cli is "off" when the role is off. With other, the role runs on that
+    CLI instead, without the model and effort of its own."""
     if "roles" in rev:
         spec = (rev.get("roles") or {}).get(role) or {}
         cli = str(spec.get("cli") or "off")
@@ -108,6 +114,8 @@ def resolve_role(rev, role):
         model = str(rev.get("plan_model" if role == "plan" else "review_model") or "")
         effort = str(rev.get("effort") or "")
         cli = cli or "off"
+    if other and other != cli:
+        cli, model, effort = other, "", ""
     if cli == "off":
         return {"cli": "off", "bin": "", "model": "", "effort": ""}
     bins = rev.get("bins") or {}
@@ -121,12 +129,22 @@ def rules_block(text):
     for i, line in enumerate(lines):
         if line.strip() in (RULES_MARKER, RULES_HEADING):
             block = [line]
+            heading = line.startswith("## ")
             for later in lines[i + 1:]:
-                if later.startswith("## ") and later.strip() != RULES_HEADING:
+                if later.startswith("## ") and heading:
                     break
+                heading = heading or later.startswith("## ")
                 block.append(later)
             return "\n".join(block)
+    for block in re.split(r"(?m)^(?=## )", text):  # translated, and without the marker
+        if all(c in block for c in ("/specbaton-reviewer:plan", "/specbaton-reviewer:code")):
+            return block
     return None
+
+
+def has_documents_line(block):
+    """The line about local documents. A translated one is told by the names it keeps."""
+    return RULES_NEW_LINE in block or (RULES_HEADING not in block and bool(re.search(r"\bRFC\b", block) and re.search(r"\bPRD\b", block)))
 
 
 def check(root, cfg):
@@ -155,7 +173,7 @@ def check(root, cfg):
     block = rules_block(text)
     if block is None:
         out.append(("missing", "rules", f"no reviewer block in {rules}"))
-    elif RULES_NEW_LINE in block:
+    elif has_documents_line(block):
         out.append(("ok", "rules", rules))
     else:
         out.append(("ask", "rules", f"the block in {rules} lacks the line about local documents"))
@@ -219,6 +237,7 @@ def main(argv):
     i = 0
     key = None
     role = None
+    other = None
     do_check = False
     custom = None
     while i < len(argv):
@@ -233,6 +252,10 @@ def main(argv):
             continue
         if a == "--role":
             role = argv[i + 1] if i + 1 < len(argv) else ""
+            i += 2
+            continue
+        if a == "--cli":
+            other = argv[i + 1] if i + 1 < len(argv) else ""
             i += 2
             continue
         if a == "--custom-args":
@@ -286,7 +309,7 @@ def main(argv):
         if role not in ROLES:
             print(f"specbaton-reviewer: unknown role {role!r} (plan, file, integration or compliance)", file=sys.stderr)
             return 2
-        for k, v in resolve_role(rev, role).items():
+        for k, v in resolve_role(rev, role, other).items():
             print(f"{k}={v}")
         return 0
 

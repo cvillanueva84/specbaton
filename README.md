@@ -12,7 +12,7 @@
 
 <p align="center">
   <a href="LICENSE"><img alt="MIT license" src="https://img.shields.io/badge/license-MIT-blue"></a>
-  <img alt="Version 0.6.0" src="https://img.shields.io/badge/version-0.6.0-informational">
+  <img alt="Version 0.6.1" src="https://img.shields.io/badge/version-0.6.1-informational">
   <img alt="Claude Code plugins" src="https://img.shields.io/badge/Claude%20Code-plugins-d97757">
 </p>
 
@@ -135,7 +135,8 @@ Every turn of a session reads its whole context again, so a long session costs m
 - **Say yes to the clean session** Claude offers at the end of each phase. It writes the next step to the files, and you run `/clear`.
 - **The review is read in parts.** Claude builds `review.md` with a script and reads an index, one line per finding. It opens the fullest finding of each High or Medium cause, not every reviewer's whole text, and the script checks that no finding is left without a row in the triage.
 - **The subagents' effort is set apart** from the session's: `pass_effort` for the reviewer pass and `implement.effort` for the implementer, both `medium` by default. The session's own (`/effort`) applies to the thinking work, the triage included.
-- **Turn off what the project doesn't use.** MCP servers and other plugins add to every session's starting context, before specbaton reads anything.
+- **Keep the memory's indexes short, and out of the rules file's imports.** A file imported with `@` in `CLAUDE.md` is read whole in every turn of every session and subagent. Setups before 0.6.1 imported `NOW.md` and `decisions/README.md`: in a project with over 120 ADRs, they were 85,000 of the 156,000 tokens each session started with. Run `/specbaton:setup` again to take the imports out. Since then, `NOW.md` is read when a session resumes, and the index is searched when it's needed.
+- **Look at `/context` in a new session.** It shows what else every turn carries: memory files, MCP servers, other plugins.
 
 ## Commands
 
@@ -213,7 +214,7 @@ A reviewer from another model family brings other blind spots. Claude reviewing 
 
 Only compliance reads the change's documents. The other roles don't get them inside their diff either: even when a change commits its documents on its branch, their diff leaves out `openspec/`, the memory layer, `plan.md` and the reviews. No reviewer reads a tracker: when a change comes from a ticket, an RFC or a PRD, Claude first writes what the review needs into the documents. The CLI roles can't run code: what only a run would settle comes marked `unverified`, and the reviewer pass or the triage runs it. Findings join one triage, one row per root cause, with the roles that raised it (`F+TI`, for example) and the ids of the findings it covers (`[F:g01#2, TI#1]`). In later rounds the compliance reviewer validates every fix. What every role missed becomes a lesson in the review skill's `references/lessons.md`, which the reviewer pass applies next time.
 
-**Big pull requests.** After filtering out lockfiles, generated files, snapshots, binaries, renames, deletions, docs and config, a pull request with more than 10 files or 80 KB of diff is big (`large_pr`). Each file goes with its tests into groups of up to 30 KB (`group_kb`), never across repos. Before launching, Claude shows the run plan (groups, runs per role, filtered files) and waits for your OK; at most 4 runs go at once (`parallel`). When the file role doesn't run (a small pull request, or it's off), integration also covers the files themselves, and the same goes for the reviewer pass.
+**Big pull requests.** After filtering out lockfiles, generated files, snapshots, binaries, renames, deletions, docs and config, a pull request with more than 10 files or 80 KB of diff is big (`large_pr`). Each file goes with its tests into groups of up to 30 KB (`group_kb`) and 10 files, never across repos. Before launching, Claude shows the run plan (groups, runs per role, filtered files) and waits for your OK; at most 4 runs go at once (`parallel`). When the file role doesn't run (a small pull request, or it's off), integration also covers the files themselves, and the same goes for the reviewer pass.
 
 The plan and the reviews live in the change's folder: its OpenSpec folder, or `<memory_dir>/changes/<change>/` without OpenSpec (`change_dir`). The plan can live elsewhere (`plan_path`). `/specbaton-reviewer:plan` still needs OpenSpec.
 
@@ -278,8 +279,10 @@ To uninstall, `claude plugin uninstall specbaton@specbaton`. Your memory files, 
 ## Troubleshooting
 
 - **A session doesn't open with a summary.** The hooks stay silent when there's no `.claude/specbaton.json` at or above the folder you opened, or when `python3` is missing. Run `/specbaton:resume-work` by hand, or `/specbaton:setup` if the project isn't set up.
+- **Every session starts with a lot of context.** Run `/context` in a new session. If `NOW.md` or `decisions/README.md` show under the memory files, your rules file imports them: run `/specbaton:setup` again, which also says when either one grew too long.
 - **The handoff doesn't run when you say goodbye.** Short goodbyes ("bye", "good night", "chao") count only at the start or end of a message, so "the goodbye screen has a bug" isn't one. Run `/specbaton:handoff`, or add your own phrases in `farewell_patterns`.
 - **`/specbaton:implement` keeps asking for permission.** Accept-edits mode approves file edits only: the implementer's test commands, and the session's own verification runs, still ask. For an unattended run, allow the project's test commands (and `git diff`) in `/permissions` or the project's `.claude/settings.json`, or use auto mode (Shift+Tab cycles the modes).
+- **A reviewer hits its usage limit.** Claude asks whether to run that role on another CLI this time or go on without it. The settings don't change, and later rounds go to the CLI that really did round 1.
 - **The reviewer stops with exit code 3** (the CLI isn't installed, signed in or trusting the folder), **4** (the agent changed files: nothing is reverted, and Claude shows what changed) **or 5** (another failure, with its log). The commands say which, and offer to go on without the reviewer when it can't run. When several reviewers run at once, they share the workspace: an exit 4 can't be pinned on one of them, so Claude lists every run that overlapped.
 - **The `cursor` reviewer stops with exit code 3 and names Grok.** Cursor moves `cursor-agent` to Grok Build on its own, in the background, and Grok takes other flags. Choose another CLI for that role with `/specbaton-reviewer:setup`, or point `reviewer.bins.cursor` at Cursor's own binary.
 - **The `cursor` reviewer warns about `.cursor/cli.json`.** A `permissions.deny` in the project's file replaces the reviewer's rules instead of adding to them. Add `Write(**)`, `Shell(*)` and `Mcp(*:*)` there. Without them, a write is still detected (exit code 4), but not prevented.
@@ -287,10 +290,10 @@ To uninstall, `claude plugin uninstall specbaton@specbaton`. Your memory files, 
 
 ## Development
 
-Version 0.6.0 (memory) and 0.4.1 (reviewer), early. See [CHANGELOG.md](CHANGELOG.md).
+Version 0.6.1 (memory) and 0.4.2 (reviewer), early. See [CHANGELOG.md](CHANGELOG.md).
 
 - `bash tests/hooks.test.sh` checks the memory plugin's hooks and settings with simulated hook inputs.
-- `bash tests/setup.test.sh` checks how a second setup finds what's in place, what's missing and what's new.
+- `bash tests/setup.test.sh` checks how a second setup finds what's in place, what's missing, what's new and which memory files grew.
 - `bash tests/graphs.test.sh` checks how units are discovered for the code graphs, and builds real graphs when graphify is installed.
 - `bash tests/implement.test.sh` checks how `tasks.py` splits a change's tasks into units, the working-tree snapshots of `snapshot.sh` (a same-size edit in the same second included), and that the implementer's prompt and every skill's scripts line up.
 - `bash tests/reviewer.test.sh` checks the wrapper with fake CLIs for the four adapters (answers, resume flags, denied actions, writes inside repos and inside ignored folders, Cursor's read-only settings, unknown models, usage limits, Codex's JSON Lines events and secret masking), what `change_diff.sh` leaves out of each role's diff, each role's settings and the old settings' fallback, the setup's check of an existing setup, the grouping of a big pull request's files, the batch runner's parallel cap and time limit, how `review_md.py` builds `review.md` and reads it in parts (nothing it can't parse stays hidden), and that the prompts, the skills and the review skill template line up.

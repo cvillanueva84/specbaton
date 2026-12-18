@@ -1,5 +1,32 @@
 # Changelog
 
+## Reviewer 0.4.2 and memory 0.6.1 · 2026-12-18
+
+The memory files stop loading in every turn, and what the first real review with 0.4.0 showed.
+
+Memory 0.6.1:
+
+- **The rules file no longer imports `NOW.md` and `decisions/README.md`.** The setup used to add `@NOW.md` and `@decisions/README.md` to `CLAUDE.md`. Claude Code reads an imported file whole in every turn of every session, and in general-purpose subagents too. Running `/specbaton:setup` again proposes taking them out.
+- **Short indexes.** `NOW.md` holds only what's active, one line per epic and change, and an ADR's row is one short sentence. `memory_size.py` says when `NOW.md` passes 8 KB or a row passes 300 characters: the handoff and the setup then propose a shorter version, listing the details that aren't in an ADR or a status file yet, and change nothing without the user's OK.
+- **The index is searched, not read whole,** by `/specbaton:resume-work`, `/specbaton:implement` and the rules template, and by the plan and compliance reviewers.
+- After a compaction, the hook prints up to 8,000 characters of `NOW.md`.
+
+Reviewer 0.4.2:
+
+- **The clean session is offered right after the triage**, before any fix, draft or reply. In the real review it came only at the end.
+- **A role that runs out of quota.** The session asks, before building `review.md`, whether to run it on another CLI or go on without it. `SPECBATON_CLI` with `SPECBATON_ROLE` no longer takes the binary, model and effort of the role's own CLI.
+- **A role that comes late.** In round 1, `review_md.py replace` keeps the worst verdict of all the roles and records the validator's conversation. In 0.4.0 it took the late role's verdict and lost the conversation.
+- **Validation goes where round 1 ran.** `validator_run` in `review.md` records the CLI and model that hold the conversation (each run's `.meta.json` has them), even when the settings now say another.
+- **Fewer groups.** Small files of different folders go together, up to `group_kb` and 10 files. Before, only files of the same folder did. On merged pull requests of a real project, 11 files and 43 KB went from 6 groups to 2, and 28 files and 114 KB from 12 to 5. Every file is still reviewed.
+- **Fewer turns.** The code skill asks for reads to go together, and its learning step moved to `references/learn.md`, read only when it runs.
+- **The setup.** `--check` finds a rules block written in another language, by the two commands it names, instead of reporting it missing. The permission test needs proof that the write was tried: a model that refuses on its own proves nothing.
+
+Why: in a project with over 120 ADRs, each session started with 156,000 tokens, 85,000 of them from those two files. Over the 186 turns of its first review with 0.4.0, that was about 16 of the 59 million tokens read again. It also broke a rule of the reviewer: the reviewer pass must not see the author's decisions, and its subagents got them through `CLAUDE.md`. In that review, 14 files and 38 KB became 6 groups and 14 runs for 13 findings, and compliance ran out of quota halfway.
+
+Ruled out: importing a shortened copy of the index, which would be one more file to keep in step; cutting the indexes without asking, since some details may live nowhere else; a higher `large_pr` threshold, which would leave more pull requests without a review by file; and an agent of the plugin's own for the reviewer pass, with Claude Code's `omitClaudeMd` (maybe later: it would also leave out the team's rules, and the documentation doesn't say whether plugins can use it).
+
+Not checked: a real review from start to end with this version, and whether wider groups make a reviewer miss more.
+
 ## Reviewer 0.4.1 · 2026-12-18
 
 Cursor's reviewer can't write files anymore.

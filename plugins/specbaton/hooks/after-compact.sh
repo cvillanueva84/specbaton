@@ -10,5 +10,7 @@ specbaton: the context was just compacted, so what you remember of this session 
 4. Suggest running /specbaton:handoff and continuing in a clean session.
 
 MSG
-[ -n "$SB_MEM" ] && [ -f "$SB_MEM/NOW.md" ] && cat "$SB_MEM/NOW.md"
+# Up to 8,000 characters of it: the context was just compacted to make room.
+[ -n "$SB_MEM" ] && [ -f "$SB_MEM/NOW.md" ] \
+  && awk '{ n += length($0) + 1; if (n > 8000) { print "(cut here: NOW.md goes on; read the rest when you need it)"; exit } print }' "$SB_MEM/NOW.md"
 exit 0

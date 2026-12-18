@@ -7,7 +7,8 @@ One line per item: "<state><TAB><item><TAB><detail>", then "summary<TAB><missing
 States:
     ok       in place
     missing  part of the chosen setup, but not there (a file deleted, an ignore never added, a unit without its graph)
-    ask      an optional feature the user was never asked about (for example the code graphs, new in 0.2.0)
+    ask      an optional feature the user was never asked about (for example the code graphs, new in 0.2.0), or a memory
+             file that grew or is loaded in every turn: something to propose, not to do alone
     off      an optional feature the user turned down
     note     worth knowing, nothing to do (for example, OpenSpec's folder appears with the first change)
 It reads and runs git; it never writes. Exit codes: 0 checked, 1 no settings file (not set up), 2 invalid JSON.
@@ -21,6 +22,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from config import DEFAULTS, find_root  # noqa: E402
+from memory_size import kb, over  # noqa: E402
+
+IMPORTS_KB = 12  # the memory files together: under this, importing them is only worth a note
 
 lines = []
 
@@ -86,6 +90,8 @@ def main(argv):
     for rel in ("NOW.md", "decisions/README.md", "templates/adr.md", "docs/reference/README.md"):
         p = os.path.join(mem, rel)
         report("ok" if os.path.isfile(p) else "missing", f"memory: {rel}", "" if os.path.isfile(p) else p)
+    for name, detail in over(mem):
+        report("ask", f"memory size: {name}", detail)
     status_dir = os.path.dirname(absolute(status_path.split("{change}")[0] + "x"))
     if openspec and status_path.startswith("openspec/"):
         ok = os.path.isdir(os.path.join(root, "openspec"))
@@ -94,16 +100,20 @@ def main(argv):
         ok = os.path.isdir(status_dir)
         report("ok" if ok else "missing", "status folder", "" if ok else status_dir)
 
-    # The rules file: the imports and the specbaton section.
+    # The rules file: the specbaton section, and the memory files it shouldn't import (setups before 0.6.1 did).
     rules = read(rules_path)
     if rules is None:
         report("missing", "rules file", rules_path)
     else:
         mem_rel = os.path.relpath(mem, root)
         prefix = "" if mem_rel == "." else mem_rel.rstrip("/") + "/"
-        for target in ("NOW.md", "decisions/README.md"):
-            imp = f"@{prefix}{target}"
-            report("ok" if imp in rules else "missing", f"rules: import {imp}")
+        sizes = {t: kb(os.path.join(mem, t)) for t in ("NOW.md", "decisions/README.md")}
+        imported = [t for t in sizes if f"@{prefix}{t}" in rules]
+        for t in imported:
+            report("ask" if sum(sizes[i] for i in imported) > IMPORTS_KB else "note", f"rules: import @{prefix}{t}",
+                   f"loads the whole file in every turn of every session ({sizes[t]:.1f} KB now)")
+        if not imported:
+            report("ok", "rules: memory files not imported")
         report("ok" if has(rules, "rules", "/specbaton:resume-work") else "missing", "rules: memory section",
                "" if has(rules, "rules", "/specbaton:resume-work") else "templates/rules.md isn't in the rules file")
 

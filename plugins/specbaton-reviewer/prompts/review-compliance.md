@@ -12,7 +12,7 @@ Other reviewers check the code's correctness, file by file and across files, wit
 ## Sources
 
 1. The change's documents: {{DOCUMENTS}}
-2. `{{MEM_DIR}}/decisions/README.md` and the `accepted` ADRs of the change's units.
+2. `{{MEM_DIR}}/decisions/README.md` (search it for the change's units instead of reading it whole) and the `accepted` ADRs of the change's units.
 3. The pull request's text, below.
 4. The diff (the review's scope), and the code around it when you need it to judge.
 

@@ -57,6 +57,8 @@ done
 for m in "/specbaton:handoff" "review PR 12" "the goodbye screen has a bug" "no me voy a meter con eso todavía" "goodbye page is broken" "nos vemos obligados a cambiarlo"; do
   out="$(prompt "$m" | bash "$H/farewell.sh")"; [ -z "$out" ] && ok "not a farewell: \"$m\"" || no "false farewell: \"$m\"" "$out"
 done
+python3 -c "print('# NOW\n\n- first line'); [print('- change %d, with its whole history' % i) for i in range(2000)]" > "$T/project-memory/NOW.md"
+out="$(bash "$H/after-compact.sh" </dev/null)"; [ "${#out}" -lt 10000 ] && [[ "$out" == *"first line"* && "$out" == *"read the rest"* ]] && ok "after compact: a long NOW.md is cut" || no "after compact: long NOW.md (${#out})"
 
 # A reviewer session (SPECBATON_CHILD=1) runs no hook.
 out="$(SPECBATON_CHILD=1 bash "$H/session-start.sh" </dev/null)"; [ -z "$out" ] && ok "child session: silent" || no "child session printed" "$out"

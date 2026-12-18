@@ -25,6 +25,7 @@ python3 "${CLAUDE_SKILL_DIR}/../../scripts/check.py" "$PWD"
 - **Exit 0**: specbaton is already set up in this project (if the root it found is a folder above this one, say which). Don't run the phases from the start. Show the user, in plain words, what's in place, then work only on what's left:
   - Each `missing` line is part of the chosen setup that isn't there (a deleted file, an ignore never added, a unit without its graph). Propose restoring them, all together, at one **⏸ CONFIRM**.
   - Each `ask` line is an optional feature the user was never asked about, usually because it's newer than the setup (the code graphs, new in 0.2.0). Ask about each one the way phase 2 does.
+  - Two kinds of `ask` line aren't features. `rules: import @…` means an older setup imports that memory file in the rules, so every turn of every session and subagent reads it whole: propose taking out those lines, and nothing else of the rules. `memory size: …` means an index grew: propose a shorter version (phase 4 says what each one holds). Show the diff, and before dropping a detail check it's in its ADR or its change's status file, and list what isn't anywhere else.
   - `off` lines were turned down: mention them in one line and don't ask again, unless the user brings them up.
   - Then do only the matching steps of the phases below: memory files, rules sections and Obsidian's excluded folders in phase 4, settings keys in phase 5 (merge them in, recording `false` for each feature turned down so it isn't asked again), ignores in phase 3, graphs in phase 6. Finish with phase 7, where `check.py` must show no `missing` line, and propose one commit.
   - The layer, MEM and STATUS stay as they are. Moving the memory to another layer is a migration, not a setup: do it only when the user asks, file by file and with their approval.
@@ -115,15 +116,15 @@ Ignore `.obsidian/` and `graphify-out/` whether or not the user picked Obsidian 
 ## Phase 4. Memory files (⏸ CONFIRM)
 
 Inside MEM create, from the templates:
-- `NOW.md` (with today's date);
-- `decisions/README.md` (from `decisions-README.md`);
+- `NOW.md` (with today's date): only what's active, one short line per epic and per change;
+- `decisions/README.md` (from `decisions-README.md`): one short sentence per ADR;
 - `templates/adr.md`;
 - `docs/reference/README.md`, with one line: "Operational reference: environment, hosts, commands, test data and learned procedures. It isn't in the rules file to save context; Claude reads it when a task needs it."
 - `status/` when STATUS lives there.
 
 In the rules file at the project root (`CLAUDE.md`, or `CLAUDE.local.md` in layer B):
 - If it exists, keep its content and add only what's new at the end.
-- Add these imports at the top, keeping `@AGENTS.md` only when that file exists: `@AGENTS.md`, `@<MEM>/NOW.md`, `@<MEM>/decisions/README.md` (MEM relative to the project root, `.` written as nothing: `@NOW.md`).
+- Add `@AGENTS.md` at the top when that file exists. Never import `NOW.md` or `decisions/README.md`: an imported file is read whole in every turn, and these two grow. The resume reads the first, and the second is searched when it's needed.
 - Append `templates/rules.md` with `{{MEM}}` and `{{STATUS}}` replaced.
 - In layer W, add to "How I work": "The team repos aren't modified: git, builds and tests run from each repo's folder, and ADRs, state and OpenSpec are never written inside them."
 - With the ticket cycle rules: append `templates/cycle-rules.md` with its placeholders filled in, and create `<MEM>/docs/reference/gates.md` with a `Unit | Folder | Tests | Lint | Type-check` table filled from what you find (Makefile targets, `package.json` scripts, `pytest`, `ruff`, `mypy`, `go test`…), marking `<FILL IN>` what you can't infer. Run each command once and note whether it passes, so it's clear which units already carry errors.

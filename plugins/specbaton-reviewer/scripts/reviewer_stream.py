@@ -286,7 +286,7 @@ else:  # custom
     if not final.strip():
         failed = True
 
-meta.update({"conversation_id": conv_id, "is_error": failed, "wall_seconds": round(time.time() - START, 1)})
+meta.update({"cli": cli, "model": os.environ.get("SPECBATON_RUN_MODEL", ""), "conversation_id": conv_id, "is_error": failed, "wall_seconds": round(time.time() - START, 1)})
 if result is not None:
     for k in ("usage", "duration_ms", "duration_seconds", "num_turns", "status", "error", "denied_actions",
               "request_id", "total_cost_usd", "permission_denials"):

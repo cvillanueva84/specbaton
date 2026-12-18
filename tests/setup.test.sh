@@ -41,7 +41,8 @@ mkdir -p "$T/bare"; python3 "$CHECK" "$T/bare" >/dev/null; [ $? -eq 1 ] && { ech
 # A 0.1 setup: everything in place, the graphs, Obsidian and the cycle rules to ask, graphify-out/ not ignored yet.
 P="$(layer_a old)"
 out="$(python3 "$CHECK" "$P")"
-has "0.1 setup: memory and rules in place" "$out" "ok${tab}memory: NOW.md" "ok${tab}rules: import @NOW.md" "ok${tab}rules: memory section" "ok${tab}ignore: .obsidian/${tab}$P"
+has "0.1 setup: memory and rules in place" "$out" "ok${tab}memory: NOW.md" "ok${tab}rules: memory section" "ok${tab}ignore: .obsidian/${tab}$P"
+has "0.1 setup: small imports are only a note" "$out" "note${tab}rules: import @NOW.md${tab}loads the whole file in every turn of every session (0.0 KB now)"
 has "0.1 setup: the new features are to ask" "$out" "ask${tab}code graphs${tab}never offered (new in 0.2.0)" "ask${tab}obsidian dashboard${tab}never asked" "ask${tab}ticket cycle rules${tab}never asked" \
   "ask${tab}delegated implementation${tab}never offered (new in 0.5.0)"
 has "0.1 setup: graphify-out/ isn't ignored yet" "$out" "missing${tab}ignore: graphify-out/${tab}$P" "summary${tab}1 missing, 4 to ask"
@@ -59,10 +60,26 @@ out="$(python3 "$CHECK" "$P")"
 has "up to date, features turned down" "$out" "off${tab}code graphs" "off${tab}obsidian dashboard" "off${tab}ticket cycle rules" \
   "off${tab}delegated implementation" "summary${tab}0 missing, 0 to ask"
 
-# A deleted file and a dropped import are missing.
-rm "$P/NOW.md"; sed -i.bak '/^@decisions/d' "$P/CLAUDE.md"
+# Memory files that grew: the imports are to ask about, and so are the files.
+python3 - "$P" <<'PY'
+import sys
+p = sys.argv[1]
+open(p + "/NOW.md", "w").write("# NOW\n" + "| change | a long history |\n" * 500)
+open(p + "/decisions/README.md", "w").write("# Decisions\n\n| ADR | Units | Status | Decision |\n| --- | --- | --- | --- |\n"
+    + "| [0001](0001-a.md) | api | accepted | Short |\n| [0002](0002-b.md) | api | accepted | " + "x" * 900 + " |\n| [0003](0003-c.md) | web | accepted | " + "y" * 400 + " |\n")
+PY
 out="$(python3 "$CHECK" "$P")"
-has "deleted file and dropped import" "$out" "missing${tab}memory: NOW.md${tab}$P/NOW.md" "missing${tab}rules: import @decisions/README.md"
+has "grown memory: imports and sizes to ask" "$out" "ask${tab}rules: import @NOW.md${tab}loads the whole file in every turn of every session (13.7 KB now)" \
+  "ask${tab}memory size: NOW.md${tab}13.7 KB, over 8 KB: keep only what's active" \
+  "ask${tab}memory size: decisions/README.md${tab}2 of 3 rows over 300 characters (the longest: 0002, 0003): one short sentence per ADR" "summary${tab}0 missing, 4 to ask"
+sizes="$(python3 "$HERE/plugins/specbaton/scripts/memory_size.py" "$P")"
+[ "$(wc -l <<<"$sizes" | tr -d ' ')" = 2 ] && grep -q '^NOW.md' <<<"$sizes" && { echo "ok   memory_size.py: the same two lines for the handoff"; pass=$((pass + 1)); } || { echo "FAIL memory_size.py: $sizes"; fail=$((fail + 1)); }
+python3 "$HERE/plugins/specbaton/scripts/memory_size.py" "$T/bare" >/dev/null; [ $? -eq 1 ] && { echo "ok   memory_size.py: not set up -> 1"; pass=$((pass + 1)); } || { echo "FAIL memory_size.py: not set up"; fail=$((fail + 1)); }
+
+# Without the imports, nothing about them is missing. A deleted file is.
+rm "$P/NOW.md"; printf '# Decisions\n' > "$P/decisions/README.md"; sed -i.bak '/^@/d' "$P/CLAUDE.md"
+out="$(python3 "$CHECK" "$P")"
+has "deleted file, no imports" "$out" "missing${tab}memory: NOW.md${tab}$P/NOW.md" "ok${tab}rules: memory files not imported" "summary${tab}1 missing, 0 to ask"
 
 # Features turned on but not in place: dashboard, cycle rules without the gates table, graphs without graphify's output.
 P="$(layer_a on)"; printf 'graphify-out/\n' >> "$P/.gitignore"
@@ -94,7 +111,7 @@ printf '.obsidian/\n' > "$M/.gitignore"
 printf 'CLAUDE.local.md\n.claude/specbaton.json\n' >> "$P/.git/info/exclude"
 printf '{"version": 1, "layer": "B", "memory_dir": "../team-memory", "rules_file": "CLAUDE.local.md", "status_path": "../team-memory/status/{change}.md", "openspec": false, "farewell_patterns": [], "graphs": {"enabled": false}, "obsidian": false, "cycle_rules": false}\n' > "$P/.claude/specbaton.json"
 out="$(python3 "$CHECK" "$P")"
-has "layer B: memory beside the repo" "$out" "ok${tab}memory folder${tab}$M" "ok${tab}status folder" "ok${tab}rules: import @../team-memory/NOW.md" \
+has "layer B: memory beside the repo" "$out" "ok${tab}memory folder${tab}$M" "ok${tab}status folder" "note${tab}rules: import @../team-memory/NOW.md${tab}loads the whole file in every turn of every session (0.0 KB now)" \
   "ok${tab}ignore: .obsidian/${tab}$M" "ok${tab}ignore: CLAUDE.local.md${tab}$P" "missing${tab}ignore: graphify-out/${tab}$P" "summary${tab}1 missing, 0 to ask"
 hasnt "layer B: no implement line without OpenSpec" "$out" "delegated implementation"
 
@@ -181,6 +198,16 @@ echo '{nope' > "$P/.claude/specbaton.json"; python3 "$CHECK" "$P" >/dev/null 2>&
 # check.py only reads: the projects' git status is the same before and after.
 before="$(git -C "$T/old" status --porcelain --ignored)"; python3 "$CHECK" "$T/old" >/dev/null; after="$(git -C "$T/old" status --porcelain --ignored)"
 [ "$before" = "$after" ] && { echo "ok   check.py writes nothing"; pass=$((pass + 1)); } || { echo "FAIL check.py wrote"; fail=$((fail + 1)); }
+
+# The memory files aren't imported, and the skills search the index instead of reading it whole.
+K="$HERE/plugins/specbaton/skills"
+txt() { if grep -qF -- "$3" "$2"; then echo "ok   $1"; pass=$((pass + 1)); else echo "FAIL $1"; fail=$((fail + 1)); fi; }
+txt "setup: doesn't import the memory files" "$K/setup/SKILL.md" "Never import \`NOW.md\` or \`decisions/README.md\`"
+if grep -qF '`@<MEM>/NOW.md`, `@<MEM>/decisions/README.md`' "$K/setup/SKILL.md"; then echo "FAIL setup still adds the imports"; fail=$((fail + 1)); else echo "ok   setup: no longer adds the imports"; pass=$((pass + 1)); fi
+txt "handoff: keeps the memory files short" "$K/handoff/SKILL.md" 'scripts/memory_size.py"'
+txt "resume-work: searches the index" "$K/resume-work/SKILL.md" "don't read the index whole"
+txt "implement: searches the index" "$K/implement/SKILL.md" "don't read the index whole"
+txt "rules template: searches the index" "$TPL/rules.md" "don't read it whole"
 
 echo "$pass passed, $fail failed"
 [ "$fail" -eq 0 ]

@@ -14,9 +14,9 @@ Usage:
   indentation is syntax (Python, YAML, Makefiles…), only trailing whitespace is ignored.
 - Big: after the filter, more than --files files (default 10) or more than --kb KB of diff (default 80).
 - Groups: each source file with its tests (same stem, such as pay.service.ts and pay.service.spec.ts, in the same folder
-  or the folder above __tests__/tests/test), then the
-  small units of the same repo and folder merged in path order while they fit in --group-kb KB (default 30). A unit
-  bigger than that is a group of its own. A group never spans two repos. A group is production code unless every
+  or the folder above __tests__/tests/test), then the small units of the same repo merged in path order, so a folder's
+  files stay together, while they fit in --group-kb KB (default 30) and 10 files. A unit bigger than that is a group of
+  its own. A group never spans two repos. A group is production code unless every
   file in it is a test or a type declaration (*.d.ts, *.pyi).
 - Paths are relative to the repo, as in the diff, sorted within a group. Ids are g01, g02…
 
@@ -38,6 +38,7 @@ LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "poetry.lock", 
 DOCS_EXT = (".md", ".mdx", ".rst")
 CONFIG_EXT = (".json", ".yaml", ".yml", ".toml", ".ini")
 TEST_DIRS = ("__tests__", "tests", "test")
+GROUP_FILES = 10  # a reviewer that gets more files than this looks at each one less
 # Leading whitespace is syntax in these: a re-indent there is a real change.
 INDENT_SENSITIVE = (".py", ".pyi", ".yaml", ".yml", ".pug", ".haml", ".slim", ".sass", ".styl", ".coffee", ".nim", ".fs")
 INDENT_SENSITIVE_NAMES = ("Makefile", "makefile", "GNUmakefile")
@@ -222,17 +223,16 @@ def build_units(files):
 
 
 def group_repo(files, budget):
-    """Merge a repo's units by folder while they fit in the budget (KB)."""
+    """Merge a repo's units, in path order, while they fit in the budget (KB) and in GROUP_FILES files."""
     groups = []
-    current, size, folder = [], 0.0, None
-    for unit_folder, paths in build_units(files):
+    current, size = [], 0.0
+    for _, paths in build_units(files):
         unit_kb = sum(files[p] for p in paths)
-        if current and (unit_folder != folder or size + unit_kb > budget):
+        if current and (size + unit_kb > budget or len(current) + len(paths) > GROUP_FILES):
             groups.append(current)
             current, size = [], 0.0
         current = current + paths
         size += unit_kb
-        folder = unit_folder
     if current:
         groups.append(current)
     return groups

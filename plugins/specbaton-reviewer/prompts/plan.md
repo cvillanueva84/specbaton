@@ -13,7 +13,7 @@ Act as the **Tech Lead**. You work **read-only**: research the code and the arti
 3. `openspec/changes/{{CHANGE}}/design.md`
 4. `openspec/changes/{{CHANGE}}/tasks.md`
 5. `{{STATUS_FILE}}`, when it exists (branches and current state)
-6. `{{MEM_DIR}}/decisions/README.md` and the `accepted` and `proposed` ADRs of the change's units
+6. `{{MEM_DIR}}/decisions/README.md` (search it for the change's units instead of reading it whole) and the `accepted` and `proposed` ADRs of the change's units
 7. To find your way in the code: `graphify-out/INDEX.md` and the affected unit's wiki, when they exist. Then read the actual files.
 
 {{MEMORY_CONTEXT}}

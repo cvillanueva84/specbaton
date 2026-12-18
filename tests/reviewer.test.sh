@@ -217,6 +217,10 @@ rrun() { OUT="$(mktemp -u "$T/out.XXXX")"; SPECBATON_ROOT="$W2" bash "$SCRIPTS/r
 SPECBATON_ROLE=file rrun; rc=$?; [ $rc -eq 0 ] && grep -qx 'm-file' "$T/args-cursor" && ok "role file: its CLI and model" || no "role file" "$(cat "$T/err")"
 SPECBATON_ROLE=integration FAKE=ok rrun; grep -qx 'm-int' "$T/args-agy" && grep -qx -- '--effort' "$T/args-agy" && grep -qx 'high' "$T/args-agy" \
   && ok "role integration: model and effort" || no "role integration" "$(cat "$T/args-agy")"
+python3 -c 'import json,glob,os,sys; m=json.load(open(max(glob.glob(sys.argv[1]+"/*.meta.json"),key=os.path.getmtime))); sys.exit(0 if (m.get("cli"),m.get("model"))==("agy","m-int") else 1)' "$T" \
+  && ok "meta: the CLI and the model of the run" || no "meta: cli and model"
+rm -f "$T/args-claude"; SPECBATON_ROLE=integration SPECBATON_CLI=claude rrun; rc=$?
+[ $rc -eq 0 ] && [ -s "$T/args-claude" ] && ! grep -q 'm-int' "$T/args-claude" && ok "role on another CLI for one run: without the role's model" || no "role on another CLI (exit $rc)" "$(cat "$T/args-claude" "$T/err")"
 SPECBATON_ROLE=file rrun m-arg; grep -qx 'm-arg' "$T/args-cursor" && ok "role: the model argument wins" || no "role: model argument"
 rm -f "$T/args-claude"; SPECBATON_ROLE=integration SPECBATON_CLI=claude rrun; [ -f "$T/args-claude" ] && ok "role: SPECBATON_CLI wins" || no "role: env override"
 SPECBATON_ROLE=plan rrun; rc=$?; check "role off -> 2" 2 "$rc" "is off"
@@ -288,6 +292,7 @@ r="$(cfgv "$RS" --role integration 2>&1)"
 grep -qx 'model=m-int' <<<"$r" && grep -qx 'effort=high' <<<"$r" && ok "roles: a role's model and effort" || no "roles: integration" "$r"
 grep -qx 'bin=/opt/cursor-agent' <<<"$(cfgv "$RS" --role file 2>&1)" && ok "roles: bins by CLI" || no "roles: bins" "$(cfgv "$RS" --role file 2>&1)"
 grep -qx 'cli=off' <<<"$(cfgv "$RS" --role plan 2>&1)" && ok "roles: a missing role is off" || no "roles: missing role"
+r="$(cfgv "$RS" --role integration --cli cursor 2>&1)"; grep -qx 'cli=cursor' <<<"$r" && grep -qx 'bin=/opt/cursor-agent' <<<"$r" && grep -qx 'model=' <<<"$r" && ok "roles: another CLI takes its own bin, not the role's model" || no "roles: --cli" "$r"
 cfgv "$RS" --role nope >/dev/null 2>&1; [ $? -eq 2 ] && ok "roles: unknown role -> 2" || no "roles: unknown role"
 [ "$(cfgv "$W" --key large_pr_files)/$(cfgv "$W" --key large_pr_kb)/$(cfgv "$W" --key group_kb)/$(cfgv "$W" --key parallel)" = "10/80/30/4" ] \
   && ok "defaults: 10 files, 80 KB, 30 KB groups, 4 at once" || no "defaults"
@@ -316,6 +321,12 @@ printf -- '---\nname: acme-review\n---\n| # | Pass | Scope | Ask | Default sever
 printf '<!-- specbaton:reviewer -->\n## Reviewer agent (specbaton-reviewer)\n\n- When a change comes from a ticket, an RFC or a PRD, write it into the documents: the reviewers read only local documents.\n' > "$CK/CLAUDE.md"
 grep -qx 'summary	0 missing, 0 to ask' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: a complete setup is all ok" || no "check complete" "$(cfgv "$CK" --check 2>&1)"
 sed -i.bak '2d' "$CK/CLAUDE.md"; grep -q '^ok	rules' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: the block is found by its marker alone" || no "check: marker"
+printf '# Reglas\n\n## Agente revisor\n\n- `plan.md` sale de `/specbaton-reviewer:plan` y `review.md` de `/specbaton-reviewer:code`.\n- Si el cambio viene de un ticket, un RFC o un PRD, va en los documentos.\n\n## Otra\n' > "$CK/CLAUDE.md"
+grep -q '^ok	rules' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: a translated block is found by its commands" || no "check: translated block" "$(cfgv "$CK" --check 2>&1)"
+printf '# Reglas\n\n## Agente revisor\n\n- `/specbaton-reviewer:plan` y `/specbaton-reviewer:code`.\n' > "$CK/CLAUDE.md"
+grep -q '^ask	rules' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: a translated block without the documents line is to ask" || no "check: translated, incomplete"
+printf '# Rules\n\n## Delegated\n\n- After `/specbaton-reviewer:plan`, offer it.\n' > "$CK/CLAUDE.md"
+grep -q '^missing	rules' <<<"$(cfgv "$CK" --check 2>&1)" && ok "check: a section that only names a command isn't the block" || no "check: another section taken for the block"
 rm -rf "$CK/.claude/skills/acme-review"; : > "$CK/CLAUDE.md"
 out="$(cfgv "$CK" --check 2>&1)"; grep -q '^missing	skill' <<<"$out" && grep -q '^missing	rules' <<<"$out" && ! grep -q 'skill_scope' <<<"$out" \
   && ok "check: a missing skill and a missing block" || no "check missing" "$out"
@@ -384,7 +395,7 @@ sed -n '/^## 6\./,/^## 7\./p' "$SS" | grep -q 'run_in_background' && sed -n '/^#
 grep -F 'skill_scope' "$SS" | grep -qF 'Run every pass' && grep -F 'skill_scope' "$SS" | grep -qF 'In `file` scope, also check' \
   && ok "setup: the Scope migration also scopes the passes line and the Baseline" || no "setup: scope lines in the migration"
 sed -n '/^## 7\./,$p' "$SS" | grep -i 'switching a role' | grep -qF '/specbaton-reviewer:setup' && ok "setup: switching a role goes through the setup" || no "setup: switching a role"
-sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -qF 'origin `Claude`' && sed -n '/^## C\./,/^## `review.md`/p' "$CS" | grep -qF '`Claude`' \
+sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -qF 'origin `Claude`' && grep -qF '`Claude`' "$R/skills/code/references/learn.md" \
   && grep -q 'Claude (what only my triage found)' "$R/prompts/review-followup.md" \
   && ok "code skill: what only the triage found has origin Claude, and learning counts it as missed" || no "code skill: Claude origin"
 sed -n '/^## Between rounds/,/^## B\./p' "$CS" | grep -q 'state of the commit' && sed -n '/^## Between rounds/,/^## B\./p' "$CS" | grep -q '⏸ CONFIRM' \
@@ -399,7 +410,13 @@ grep -qF -- '--exclude "<DIR>/review*.md"' "$CS" && grep -qF '`{{DIFF}}` (the fu
 grep -qF '"codex", "exec", "--json"' "$SS" && grep -qF '"output": "jsonl"' "$SS" && grep -qF '"item.type": "agent_message"' "$SS" \
   && ok "setup: the Codex example streams its events to the live log (jsonl)" || no "setup: Codex jsonl example"
 # The session reads the review in parts (0.4.0): its context is what a review costs.
-[ "$(wc -c <"$CS")" -le 27096 ] && ok "code skill: no bigger than 0.3.0's, since every turn reads it again" || no "code skill: $(wc -c <"$CS") bytes, over 27096"
+[ "$(wc -c <"$CS")" -le 25600 ] && ok "code skill: under 25 KB, since every turn reads it again" || no "code skill: $(wc -c <"$CS") bytes, over 25600"
+grep -q 'references/learn.md' "$CS" && grep -q 'pr_human_comments.sh' "$R/skills/code/references/learn.md" && ok "code skill: learning lives in its own file, read when it runs" || no "code skill: learn.md"
+sed -n '/^10\. /,/^## /p' "$CS" | grep -q 'before anything else' && ok "code skill: the clean session is offered before any fix or draft" || no "code skill: the offer after the triage"
+sed -n '/^\*\*Exit codes/,/^## /p' "$CS" | grep -q 'usage limit' && sed -n '/^\*\*Exit codes/,/^## /p' "$CS" | grep -q 'SPECBATON_CLI' && ok "code skill: a role out of quota can run on another CLI" || no "code skill: usage limit"
+sed -n '/^## B\./,/^## C\./p' "$CS" | grep -q 'validator_run' && ok "code skill: validation runs where round 1 ran" || no "code skill: validator_run"
+grep -q 'in one call' <<<"$(sed -n '/^## What you read/,/^## /p' "$CS")" && ok "code skill: reads go together" || no "code skill: batched reads"
+grep -q 'reads it from the log' "$SS" && ok "setup: the permission test needs an attempt in the log" || no "setup: permission attempt"
 grep -m1 '^allowed-tools:' "$CS" | grep -qF 'scripts/review_md.py" *)' && ok "code skill: review_md.py is in allowed-tools" || no "code skill: review_md.py in allowed-tools"
 sed -n '/^8\. \*\*`review.md`/,/^9\./p' "$CS" | grep -q 'assemble' && sed -n '/^8\. \*\*`review.md`/,/^9\./p' "$CS" | grep -q 'unparsed' \
   && sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -q 'show <' && sed -n '/^9\. \*\*Triage/,/^10\./p' "$CS" | grep -qF '`check <review.md>`' \
@@ -430,10 +447,12 @@ G="$T/groups"; python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-
 q() { python3 -c "import json,sys; m=json.load(open('$G/manifest.json')); print($1)" 2>&1; }
 [ "$(q "sorted((f['file'],f['reason']) for f in m['filtered'])")" = "[('README.md', 'docs'), ('__snapshots__/x.snap', 'snapshot'), ('assets/logo.png', 'binary'), ('config/app.yaml', 'config'), ('package-lock.json', 'lockfile'), ('src/gen.ts', 'generated'), ('src/gone.ts', 'deleted'), ('src/new_name.ts', 'rename'), ('src/ws.ts', 'whitespace')]" ] \
   && ok "groups: each filter with its reason" || no "groups: filters" "$(q "m['filtered']")"
-[ "$(q "[g['files'] for g in m['groups'] if 'src/pay.ts' in g['files'] and g['repo']=='api'][0]")" = "['src/pay.test.ts', 'src/pay.ts', 'src/types.d.ts']" ] \
-  && ok "groups: a source with its test, small files of its folder merged" || no "groups: pairing" "$(q "m['groups']")"
+python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/gu" --files 5 --group-kb 0.01 >/dev/null 2>&1
+u() { python3 -c "import json,sys; m=json.load(open('$T/gu/manifest.json')); print($1)" 2>&1; }
+[ "$(u "[g['files'] for g in m['groups'] if 'src/pay.ts' in g['files'] and g['repo']=='api'][0]")" = "['src/pay.test.ts', 'src/pay.ts']" ] \
+  && ok "groups: a source goes with its test" || no "groups: pairing" "$(u "m['groups']")"
 [ "$(q "[g['files'] for g in m['groups'] if 'src/big.ts' in g['files']][0]")" = "['src/big.ts']" ] && ok "groups: a file over the budget alone" || no "groups: budget"
-[ "$(q "[g['production'] for g in m['groups'] if g['files']==['tests/test_util.py']]")" = "[False]" ] && ok "groups: tests alone aren't production" || no "groups: production flag"
+[ "$(u "[g['production'] for g in m['groups'] if g['files']==['tests/test_util.py']]")" = "[False]" ] && ok "groups: tests alone aren't production" || no "groups: production flag"
 [ "$(q "sorted(g['repo'] for g in m['groups'] if 'src/pay.ts' in g['files'])")" = "['api', 'web']" ] && ok "groups: never across repos" || no "groups: repos"
 [ "$(q "[g['files'] for g in m['groups'] if g['repo']=='.']")" = "[['cli.py']]" ] && ok "groups: repo . without ./" || no "groups: single repo"
 q "[f for g in m['groups'] for f in g['files']]" | grep -q "lib/fresh.ts" && q "[f for g in m['groups'] for f in g['files']]" | grep -q "lib/my file.ts" \
@@ -442,9 +461,19 @@ q "[g['repo'] for g in m['groups']]" | grep -q lib && no "groups: a repo without
 head -1 "$G/g01.diff" 2>/dev/null | grep -q '^### Repo: ' && grep -q '^```diff$' "$G/g01.diff" && ok "groups: a group's diff keeps the repo header" || no "groups: diff file"
 python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g2" --files 100 --kb 1000 2>/dev/null | grep -q '^large=false ' && ok "groups: under both thresholds" || no "groups: small"
 python3 "$SCRIPTS/review_groups.py" "$HERE/tests/fixtures/review-groups.diff" "$T/g3" --files 100 --kb 0.5 2>/dev/null | grep -q '^large=true ' && ok "groups: big by KB" || no "groups: KB threshold"
+python3 - "$T/many.diff" <<'PY'
+import sys
+def f(p, n): return f"diff --git a/{p} b/{p}\nindex 1..2 100644\n--- a/{p}\n+++ b/{p}\n@@ -0,0 +1,{n} @@\n" + "".join(f"+const v{i} = {i}; // some text to fill the line\n" for i in range(n))
+small = "".join(f(f"src/m{i // 2}/f{i}.ts", 55) for i in range(14))
+tiny = "".join(f(f"lib/t{i:02d}/x{i}.ts", 2) for i in range(24))
+open(sys.argv[1], "w").write("### Repo: api · branch: f · base: main\n\n```diff\n" + small + "```\n\n### Repo: web · branch: f · base: main\n\n```diff\n" + tiny + "```\n")
+PY
+python3 "$SCRIPTS/review_groups.py" "$T/many.diff" "$T/g5" >"$T/gout" 2>&1
+got="$(python3 -c "import json; m=json.load(open('$T/g5/manifest.json')); print([(g['repo'], len(g['files'])) for g in m['groups']], max(g['kb'] for g in m['groups']) <= 30)" 2>&1)"
+[ "$got" = "[('api', 10), ('api', 4), ('web', 10), ('web', 10), ('web', 4)] True" ] && ok "groups: small files of several folders go together, up to 30 KB and 10 files" || no "groups: across folders" "$got $(cat "$T/gout")"
 python3 "$SCRIPTS/review_groups.py" /nonexistent "$T/g4" >/dev/null 2>&1; [ $? -eq 2 ] && ok "groups: unreadable diff -> 2" || no "groups: usage"
 q "[f['file'] for f in m['filtered']]" | grep -q 'logic.py\|order.ts' && no "groups: a real change was filtered as whitespace" "$(q "m['filtered']")" || ok "groups: re-indented Python and swapped lines aren't whitespace"
-[ "$(q "[g['files'] for g in m['groups'] if 'svc/pay.service.ts' in g['files']][0]")" = "['svc/__tests__/pay.service.spec.ts', 'svc/pay.service.ts']" ] \
+[ "$(u "[g['files'] for g in m['groups'] if 'svc/pay.service.ts' in g['files']][0]")" = "['svc/__tests__/pay.service.spec.ts', 'svc/pay.service.ts']" ] \
   && ok "groups: a dotted source pairs with its spec" || no "groups: dotted source" "$(q "m['groups']")"
 
 # review_md.py: review.md is built once from the roles' outputs, then read in parts.
@@ -474,6 +503,10 @@ rmd show "$RV" F:g01#1 C#2; rc=$?
   && ok "review_md: show prints whole findings, and only those" || no "review_md: show (exit $rc)" "$(cat "$T/mout")"
 rmd show "$RV" TI; grep -q '^### Dismissed candidates' "$T/mout" && ok "review_md: show prints a whole section" || no "review_md: show section" "$(cat "$T/mout")"
 rmd show "$RV" C#9 C#1; [ $? -eq 2 ] && grep -q 'C#9' "$T/err" && grep -q 'nothing proves the fee' "$T/mout" && ok "review_md: an unknown id -> 2, the others still print" || no "review_md: show unknown id"
+printf '{"conversation_id": "conv-late", "cli": "claude", "model": "opus"}\n' > "$M/late.md.meta.json"; cp "$M/C.md" "$M/late.md"
+rmd assemble "$M/l.md" --front "$M/front.yml" --title "# x" --section "F:g01=$M/F-g01.md" --skip "C=usage limit"; rmd replace "$M/l.md" C "$M/late.md"; rc=$?
+[ $rc -eq 0 ] && grep -qx 'verdict: fail' "$M/l.md" && grep -qx 'reviewer_chat: conv-late' "$M/l.md" && grep -qx 'validator_run: claude opus' "$M/l.md" && ! grep -q "didn't run" "$M/l.md" && grep -q 'F:g01#1' "$T/mout" && grep -q 'C#2' "$T/mout" \
+  && ok "review_md: a role that comes late in round 1 keeps the worst verdict and brings its conversation" || no "review_md: a late role (exit $rc)" "$(head -18 "$M/l.md")"
 rmd check "$RV"; [ $? -eq 2 ] && ok "review_md: check without a triage -> 2" || no "review_md: check without a triage"
 cp "$RV" "$M/no-triage.md"
 printf '\n## Triage (Claude)\n\n| Origin | Finding | Claude'"'"'s opinion | User'"'"'s decision | Response |\n| --- | --- | --- | --- | --- |\n| F+TI | Charges twice [F:g01#1, TI#1] | agree | | |\n| C | No test [C#1] | agree | | |\n| Claude | A race | agree | | |\n' >> "$RV"

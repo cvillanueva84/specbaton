@@ -29,7 +29,7 @@ Build `{{CONTEXT_FILES}}` as a list of paths, not contents. The subagent reads t
 - Without the CLI, the change's files are `proposal.md`, `specs/`, `design.md` and `tasks.md` under `openspec/changes/<change>/`, and `{{OPENSPEC_CONTEXT}}` is `none`.
 - Add the change's plan when it exists: `reviewer.plan_path` in `.claude/specbaton.json` when it's set (with `{change}` replaced, relative to the root), otherwise `plan.md` in the change's OpenSpec folder. If its frontmatter says `state: outdated`, tell the user and ask whether to go on with it before anything else.
 - Add STATUS (`status_path_abs`): the deviations from the spec already agreed for this change are there, with ADRs that may still be `proposed`.
-- Add the `accepted` ADRs of the change's units, from `<MEM>/decisions/README.md`, and `<MEM>/docs/reference/gates.md` when it exists.
+- Add the `accepted` ADRs of the change's units (search `<MEM>/decisions/README.md` for the units' names and `workspace`; don't read the index whole), and `<MEM>/docs/reference/gates.md` when it exists.
 
 `{{REPOS}}` is each repo the change touches, from the `Unit | Repo/path` table in STATUS (`.` in a monorepo or a single repo; when STATUS doesn't say, ask). `{{RULES_FILE}}` is `rules_file_abs`. `{{ROOT}}` is `root`. `{{CHANGE}}` is the change's name.
 

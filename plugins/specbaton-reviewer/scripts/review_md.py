@@ -5,8 +5,8 @@ doesn't load every output whole.
 Usage:
     review_md.py assemble <review.md> --front FILE --title TEXT [--section TAG=FILE]... [--skip TAG=REASON]... [--force]
         Writes review.md: the frontmatter of FILE, the title and each role's output, in the roles' order. Sets verdict
-        to the worst of the roles' and reviewer_chat to the validator's conversation (from <its file>.meta.json, when
-        there is one). --skip writes a role that didn't run, with its reason. Refuses to overwrite a review.md that
+        to the worst of the roles', and reviewer_chat and validator_run to the validator's conversation and the CLI and
+        model it ran on (from <its file>.meta.json, when there is one). --skip writes a role that didn't run, with its reason. Refuses to overwrite a review.md that
         already has a triage, unless --force. Then prints the index.
     review_md.py index <review.md> [--open]
         Each role's verdict and counts, then one line per finding, by file and line: line, severity, id, size of its
@@ -20,8 +20,10 @@ Usage:
         Every finding must be cited by its id, in brackets ([C#1, TI#2]), in a row of the triage, and every id cited must
         exist.
     review_md.py replace <review.md> TAG FILE [--set KEY=VALUE]...
-        Swaps one role's section for FILE (a validation round's output), sets verdict to its verdict and the other
-        frontmatter keys given, and prints the index of what's still open.
+        Swaps one role's section for FILE, and sets the frontmatter keys given and, for the validator's section, its
+        conversation as assemble does. From round 2 on (a validation's output), the verdict is FILE's, and it prints the
+        index of what's still open. In round 1 (a role that came late), the verdict is the worst of the roles', and it
+        prints the whole index.
 
 Tags: C (compliance), I (integration), F:<group> (file), TI and TF:<group> (the reviewer pass by integration and by
 file). A finding's id is its section's tag and its position in it: C#1, F:g01#2. Ids change when a section is replaced.
@@ -42,6 +44,7 @@ import tempfile
 
 SEVERITIES = ("High", "Medium", "Low", "Hardening")
 VERDICTS = ("pass", "pass_with_risks", "fail")
+VALIDATORS = {"compliance": "C", "integration": "I"}
 SKIPPED = "<!-- specbaton: didn't run -->"
 TRIAGE = re.compile(r"^## Triage \(Claude\)\s*$")
 TAG = re.compile(r"^(?:C|I|TI|(?:F|TF):[^\s#,=\]|]+)$")
@@ -286,7 +289,7 @@ class Review:
         return int(value) if value.isdigit() else 1
 
     def validator(self):
-        return {"compliance": "C", "integration": "I"}.get(front_value(self.front, "validator"))
+        return VALIDATORS.get(front_value(self.front, "validator"))
 
     def save(self):
         write(self.path, "---\n" + "\n".join(self.front) + "\n---\n" + self.body)
@@ -383,6 +386,27 @@ def output_of(path):
     return text
 
 
+def set_conversation(front, files):
+    """The validator's conversation, and the CLI and model that hold it, from its output's .meta.json."""
+    meta = files.get(VALIDATORS.get(front_value(front, "validator")), "") + ".meta.json"
+    if not os.path.isfile(meta):
+        return
+    try:
+        run = json.loads(read(meta))
+        chat, cli, model = (str(run.get(k) or "") for k in ("conversation_id", "cli", "model"))
+    except (ValueError, AttributeError):
+        return
+    if chat or cli:
+        set_front(front, "reviewer_chat", chat)
+    if cli:
+        set_front(front, "validator_run", f"{cli} {model}".strip())
+
+
+def worst(verdicts):
+    known = [VERDICTS.index(v) for v in verdicts if v]
+    return VERDICTS[max(known)] if known else None
+
+
 def assemble(args):
     files = pairs(args.section, "--section")
     skips = pairs(args.skip, "--skip")
@@ -397,19 +421,10 @@ def assemble(args):
     parts = {tag: role_section(tag, output_of(path)) for tag, path in files}
     for tag, reason in skips:
         parts[tag] = f"{heading_of(tag)}\n\n{SKIPPED}\n{clean(reason)}\n"
-    verdicts = [Section(t, 0, parts[t].split("\n")).verdict for t in parts]
-    known = [VERDICTS.index(v) for v in verdicts if v]
-    if known:
-        set_front(front, "verdict", VERDICTS[max(known)])
-    validator = {"compliance": "C", "integration": "I"}.get(front_value(front, "validator"))
-    meta = dict(files).get(validator, "") + ".meta.json"
-    if validator and os.path.isfile(meta):
-        try:
-            chat = json.loads(read(meta)).get("conversation_id")
-        except (ValueError, AttributeError):
-            chat = None
-        if chat:
-            set_front(front, "reviewer_chat", chat)
+    verdict = worst(Section(t, 0, parts[t].split("\n")).verdict for t in parts)
+    if verdict:
+        set_front(front, "verdict", verdict)
+    set_conversation(front, dict(files))
     body = "\n".join(parts[t] for t in sorted(parts, key=order))
     write(args.review, "---\n" + "\n".join(front) + f"\n---\n\n{args.title.strip()}\n\n{body}")
     return print_index(Review(args.review))
@@ -473,14 +488,17 @@ def replace(args):
     review.lines[old.start:old.start + len(old.lines)] = new.split("\n")
     if old.start + len(new.split("\n")) >= len(review.lines):
         review.lines = review.lines[:old.start] + new.rstrip("\n").split("\n") + [""]
-    verdict = Section(args.tag, 0, new.split("\n")).verdict
-    if verdict:
-        set_front(review.front, "verdict", verdict)
+    set_conversation(review.front, {args.tag: args.file})
     for key, value in values:
         set_front(review.front, key, clean(value))
+    first = review.round() == 1
+    replaced = Section(args.tag, 0, new.split("\n")).verdict
+    verdict = worst([replaced] + [s.verdict for s in review.sections if s.tag != args.tag]) if first else replaced
+    if verdict and "verdict" not in dict(values):
+        set_front(review.front, "verdict", verdict)
     review.body = "\n".join(review.lines)
     review.save()
-    return print_index(Review(args.review), only_open=True)
+    return print_index(Review(args.review), only_open=not first)
 
 
 def main(argv):
